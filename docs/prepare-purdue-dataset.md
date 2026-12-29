@@ -50,3 +50,7 @@ If you keep the files outside the repository, pass both directories explicitly:
 ```sh
 uv run --group dev nanotrack-evaluate --videos /path/to/Videos --annotations /path/to/Video_Annotation-v2 --clips 1
 ```
+
+
+## Reference
+- [dataset](https://charlesbouman.org/UAV_Dataset/)

@@ -53,3 +53,5 @@ uv run --group dev python -m unittest discover -v
 ```
 
 For CUDA in the checkout, add `--no-group cpu --group gpu` to the sync and run commands. Prepare the evaluation data using the [Purdue dataset setup guide](prepare-purdue-dataset.md).
+
+In VS Code, open **Tasks: Run Task** and choose **Run nanotrack (CUDA)** or **Run nanotrack-evaluate (CUDA)**. These tasks select the GPU dependency group and request CUDA first. The tasks without the CUDA suffix use CPU.

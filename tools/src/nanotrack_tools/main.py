@@ -56,7 +56,7 @@ class LiveROI:
     def draw(self, image, label="Add target"):
         if self.active:
             cv2.putText(image, f"{label}: drag and release | Esc cancels", (12, 55),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2)
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
             if self.anchor is not None:
                 cv2.rectangle(image, self.anchor, self.cursor, (0, 255, 255), 2)
 
@@ -185,11 +185,19 @@ def main():
                                       False, color, 2, cv2.LINE_AA)
                     cv2.rectangle(display, (round(x), round(y)), (round(x+w), round(y+h)),
                                   color, 3 if identity == selected else 1)
-                    cv2.putText(display, f"{'*' if identity == selected else ''}ID {identity}: {confidence:.3f}",
-                                (max(0, round(x)), max(75, min(frame.shape[0]-5, round(y)-8))),
-                                cv2.FONT_HERSHEY_SIMPLEX, .55, color, 2)
+                    label = f"{'*' if identity == selected else ''}ID {identity} | Score {confidence:.3f}"
+                    font, scale, thickness, padding = cv2.FONT_HERSHEY_SIMPLEX, .55, 2, 5
+                    (text_width, text_height), baseline = cv2.getTextSize(label, font, scale, thickness)
+                    label_x = max(0, min(round(x), frame.shape[1] - text_width - 2 * padding))
+                    label_y = max(0, min(max(65, round(y) - text_height - baseline - 2 * padding),
+                                         frame.shape[0] - text_height - baseline - 2 * padding))
+                    cv2.rectangle(display, (label_x, label_y),
+                                  (label_x + text_width + 2 * padding,
+                                   label_y + text_height + baseline + 2 * padding), (0, 0, 0), cv2.FILLED)
+                    cv2.putText(display, label, (label_x + padding, label_y + text_height + padding),
+                                font, scale, (0, 255, 0), thickness, cv2.LINE_AA)
                 cv2.putText(display, status,
-                            (12, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2)
+                            (12, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
                 filter_label = f"{template_fc:g} Hz" if template_fc else "bypass"
                 cv2.putText(display, f"Auto-template: {'ON' if auto_template else 'OFF'} [u] | Fc: {filter_label} [ / ]",
                             (12, display.shape[0]-12), cv2.FONT_HERSHEY_SIMPLEX, .6,

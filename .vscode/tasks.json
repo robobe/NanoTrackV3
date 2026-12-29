@@ -38,6 +38,24 @@
       "options": { "cwd": "${workspaceFolder}" },
       "icon": { "id": "play", "color": "terminal.ansiGreen" },
       "problemMatcher": []
+    },
+    {
+      "label": "Run nanotrack (CUDA)",
+      "type": "process",
+      "command": "uv",
+      "args": ["run", "--locked", "--no-group", "cpu", "--group", "gpu", "--group", "dev", "nanotrack", "--source", "1", "--providers", "CUDAExecutionProvider", "CPUExecutionProvider"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "icon": { "id": "play", "color": "terminal.ansiGreen" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Run nanotrack-evaluate (CUDA)",
+      "type": "process",
+      "command": "uv",
+      "args": ["run", "--locked", "--no-group", "cpu", "--group", "gpu", "--group", "dev", "nanotrack-evaluate", "--clips", "1", "--providers", "CUDAExecutionProvider", "CPUExecutionProvider"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "icon": { "id": "play", "color": "terminal.ansiGreen" },
+      "problemMatcher": []
     }
   ],
   "inputs": [
