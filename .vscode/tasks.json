@@ -2,6 +2,15 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "Select Video and Track",
+      "type": "process",
+      "command": "uv",
+      "args": ["run", "--locked", "--group", "dev", "nanotrack-select-video"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "icon": { "id": "play", "color": "terminal.ansiGreen" },
+      "problemMatcher": []
+    },
+    {
       "label": "Build NanoTrack Wheel",
       "type": "process",
       "command": "uv",

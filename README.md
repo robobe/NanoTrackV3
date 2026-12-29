@@ -136,6 +136,11 @@ uv run --group dev nanotrack --source 0
 uv run --group dev nanotrack --source "path/to/video.mp4"
 ```
 
+To choose a video in a file dialog and draw the initial box on its first frame,
+run `uv run --group dev nanotrack-select-video`. This needs a desktop session
+and Python with Tk support. Video previews use the source FPS reported by OpenCV.
+If tracking falls behind, playback slows and keeps each frame.
+
 Drag a rectangle over the live feed and release the left mouse button to start
 tracking. Press `a` and drag again to add another object. The feed and existing
 trackers keep updating while you select, at startup and after `a` or `r`.

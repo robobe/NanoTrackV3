@@ -3,7 +3,7 @@ import argparse
 from collections import deque
 from datetime import datetime, timezone
 import math
-from time import perf_counter
+from time import perf_counter, sleep
 
 import cv2
 import numpy as np
@@ -61,7 +61,7 @@ class LiveROI:
                 cv2.rectangle(image, self.anchor, self.cursor, (0, 255, 255), 2)
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", default="0", help="camera index or video path")
     parser.add_argument("--backbone", default=str(MODELS / "nanotrack_backbone_sim.onnx"))
@@ -80,7 +80,7 @@ def main():
     parser.add_argument("--record", action="store_true", help="start recording immediately (also works headless)")
     parser.add_argument("--record-dir", default="recordings", help="parent directory for recording sessions")
     parser.add_argument("--record-fps", type=float, help="video playback FPS; defaults to source FPS or 30")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.prefetch < 0:
         parser.error('--prefetch must be nonnegative')
     if args.headless and args.bbox is None:
@@ -154,6 +154,7 @@ def main():
         if args.record:
             recorder = Recorder(args.record_dir, frame.shape, record_fps, args.source)
         fps = 0.0
+        playback_deadline = perf_counter()
         while True:
             start = perf_counter()
             predictions = {}
@@ -221,7 +222,12 @@ def main():
                     cv2.imshow("Template (BGR)", target.template_image)
                     cv2.imshow("Search (BGR)", target.search_image)
                     print(f"ID={selected} confidence={target.confidence:.4f} bbox={target.bbox}")
-                key = cv2.waitKey(1) & 0xFF
+                delay = 1
+                if video_dt is not None:
+                    # Keep a playback clock across decode and inference, and rebase if processing falls behind.
+                    playback_deadline = max(playback_deadline + video_dt, perf_counter())
+                    delay = max(1, round(1000 * (playback_deadline - perf_counter())))
+                key = cv2.waitKey(delay) & 0xFF
                 if key == ord("q"):
                     break
                 if key == ord("u"):
@@ -274,6 +280,9 @@ def main():
                     replace_id = None
                 if cv2.getWindowProperty(window, cv2.WND_PROP_VISIBLE) < 1:
                     break
+                if video_dt is not None:
+                    # HighGUI can return early when a key is pressed.
+                    sleep(max(0, playback_deadline - perf_counter()))
             finished = bool(args.max_frames and count >= args.max_frames)
             if not finished:
                 ok, frame = capture.read()

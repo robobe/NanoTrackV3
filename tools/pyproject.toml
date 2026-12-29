@@ -7,6 +7,7 @@ dependencies = ["nanotrack-v3"]
 [project.scripts]
 nanotrack = "nanotrack_tools.main:main"
 nanotrack-evaluate = "nanotrack_tools.evaluate_purdue:main"
+nanotrack-select-video = "nanotrack_tools.select_video:main"
 
 [build-system]
 requires = ["hatchling"]
