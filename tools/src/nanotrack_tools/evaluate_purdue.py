@@ -11,6 +11,7 @@ from time import perf_counter
 import cv2
 import numpy as np
 
+from nanotrack.stabilizer import Stabilizer
 from nanotrack.tracker import NanoTrackORT
 from .video_reader import VideoReader
 
@@ -92,7 +93,7 @@ def box_metrics(predicted, truth):
 class SequenceTracker:
     """Keep failed predictions for scoring/display even when resetting state."""
     def __init__(self, engine, *, gt_reset=False, reset_iou=0.1, reset_error_px=None, reset_patience=3,
-                 annotated_only=False):
+                 annotated_only=False, stabilizer=None):
         if not math.isfinite(reset_iou) or not 0 <= reset_iou <= 1:
             raise ValueError('reset_iou must be in [0, 1]')
         if reset_error_px is not None and (not math.isfinite(reset_error_px) or reset_error_px <= 0):
@@ -100,6 +101,8 @@ class SequenceTracker:
         if reset_patience < 1:
             raise ValueError('reset_patience must be >= 1')
         self.engine = engine
+        self.stabilizer = stabilizer
+        self.stabilization_seconds = 0.0
         self.annotated_only = annotated_only
         self.pending_dt = defaultdict(float)
         self.gt_reset, self.reset_iou = gt_reset, reset_iou
@@ -113,6 +116,13 @@ class SequenceTracker:
 
     def step(self, frame, frame_no, ground_truth, dt):
         results = {}
+        motion = {}
+        if self.stabilizer is not None:
+            start = perf_counter()
+            homography = self.stabilizer.update(frame, (target.bbox for target in self.targets.values()
+                                                        if target.geometry_frame == frame_no - 1))
+            self.stabilization_seconds += perf_counter() - start
+            motion = dict(homography=homography, frame_no=frame_no)
         self.frame_resets = {}
         for identity, box in ground_truth.items():
             if identity not in self.targets:
@@ -123,6 +133,8 @@ class SequenceTracker:
                     continue
                 target = self.engine.new_target()
                 target.init(frame, box)
+                if motion:
+                    target.geometry_frame = frame_no
                 self.targets[identity] = target
                 self.births[identity] = frame_no
                 self.last_seed[identity] = frame_no
@@ -133,7 +145,7 @@ class SequenceTracker:
                     self.bad_frames[identity] = 0
                     self.pending_dt[identity] += dt
                     continue
-                results[identity] = target.update(frame, dt=dt+self.pending_dt.pop(identity, 0.0))
+                results[identity] = target.update(frame, dt=dt+self.pending_dt.pop(identity, 0.0), **motion)
                 if not self.gt_reset:
                     continue
                 truth = ground_truth.get(identity)
@@ -153,6 +165,8 @@ class SequenceTracker:
                                  frames_since_seed=frame_no-self.last_seed[identity])
                     # Prediction returned above stays unchanged; reset affects next frame.
                     target.init(frame, truth)
+                    if motion:
+                        target.geometry_frame = frame_no
                     self.frame_resets[identity] = event
                     self.reset_events.append(event)
                     self.last_seed[identity] = frame_no
@@ -173,7 +187,8 @@ def run_clip(clip, video, annotation, engine, args, output):
     gt = load_annotations(annotation)
     sequence = SequenceTracker(engine, gt_reset=args.gt_reset, reset_iou=args.reset_iou,
                                reset_error_px=args.reset_error_px, reset_patience=args.reset_patience,
-                               annotated_only=args.annotated_only)
+                               annotated_only=args.annotated_only,
+                               stabilizer=None if args.no_stabilize else Stabilizer())
     cap = VideoReader(video, prefetch=args.prefetch)
     writer = log = None
     window = "Purdue | Space pause | n next | g ground truth | q quit"
@@ -308,6 +323,8 @@ def run_clip(clip, video, annotation, engine, args, output):
                        target_update_mode='annotated_only' if args.annotated_only else 'all_initialized',
                        loop_fps=count/max(perf_counter()-loop_start, 1e-9),
                        evaluation_mode='gt_assisted_recovery' if args.gt_reset else 'unassisted',
+                       stabilize=not args.no_stabilize,
+                       stabilization_ms_per_frame=1000 * sequence.stabilization_seconds / max(1, count),
                        reset_count=len(sequence.reset_events), reset_events=sequence.reset_events,
                        initialization_frames=sequence.births, tracking_fps=count/max(tracking_seconds,1e-9),
                        **summarize(all_rows), per_target={identity: summarize(metrics[identity]) for identity in sequence.targets})
@@ -325,6 +342,7 @@ def run_clip(clip, video, annotation, engine, args, output):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--no-stabilize", action="store_true", help="disable camera-motion compensation")
     parser.add_argument('--videos', type=Path, default=ROOT/'Videos')
     parser.add_argument('--annotations', type=Path, default=ROOT/'Video_Annotation-v2')
     parser.add_argument('--clips', '--video', default='all', help='clip number, comma list, range, or all (default)')
@@ -364,7 +382,7 @@ def main():
         load_annotations(pairs[clip][1])
     engine = NanoTrackORT(providers=args.providers, threads=args.threads,
                           auto_update_template=args.auto_template, template_fc_hz=args.template_fc,
-                          cuda_graphs=args.cuda_graphs)
+                          cuda_graphs=args.cuda_graphs, stabilize=not args.no_stabilize)
     args.output.mkdir(parents=True, exist_ok=False)
     config = {k: str(v) if isinstance(v,Path) else v for k,v in vars(args).items()}
     (args.output/'settings.json').write_text(json.dumps(config,indent=2),encoding='utf-8')

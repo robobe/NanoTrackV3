@@ -1,11 +1,16 @@
 """Pick a video and draw its initial bounding box before tracking."""
 
+import argparse
+
 import cv2
 
 from .main import main as track
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--no-stabilize", action="store_true")
+    args = parser.parse_args()
     import tkinter as tk
     from tkinter import filedialog
 
@@ -32,7 +37,8 @@ def main():
     finally:
         cv2.destroyAllWindows()
     if bbox[2] > 0 and bbox[3] > 0:
-        track(["--source", path, "--bbox", *map(str, bbox)])
+        options = ["--no-stabilize"] if args.no_stabilize else []
+        track(["--source", path, "--bbox", *map(str, bbox), *options])
 
 
 if __name__ == "__main__":

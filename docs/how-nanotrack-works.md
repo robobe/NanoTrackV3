@@ -68,3 +68,16 @@ sequenceDiagram
 The **search area moves on each valid prediction**. The **appearance template stays fixed by default**. Enable `--auto-template` to recrop the current frame around the newly predicted box after each valid update. If `--template-fc` is positive, the tracker blends the resized template pixels over time before running the backbone. The refreshed features are used on the next frame. Because refresh uses the prediction, an incorrect box can introduce background into the template.
 
 See the [tracker implementation](../src/nanotrack/tracker.py) and the [reference head](../reference/nanotrack_models_head_ban_v3.py).
+
+## Camera-motion compensation
+
+Before inference, the stabilizer estimates a 3 × 3 homography from current-frame
+background points to their previous-frame positions. The tracker uses it to warp
+only the search crop into the previous frame’s coordinate system. Camera motion
+then consumes less of the search area. The inverse homography maps the predicted
+box corners back to the current frame, where their axis-aligned bounds become the
+reported box. Displayed frames and annotations stay in their original coordinates.
+
+The apps share one motion estimate across targets. If the estimate is unreliable,
+the tracker uses its standard crop for that frame. Use `--no-stabilize` in the CLI
+or `NanoTrackORT(stabilize=False)` in Python to disable compensation.

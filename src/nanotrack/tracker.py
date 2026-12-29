@@ -11,6 +11,10 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 
+from .stabilizer import Stabilizer, project_box
+
+_ESTIMATE_MOTION = object()
+
 MODELS = Path(__file__).resolve().parent / "models"
 
 
@@ -45,7 +49,7 @@ class NanoTrackORT:
     def __init__(self, backbone_path=MODELS / "nanotrack_backbone_sim.onnx",
                  head_path=MODELS / "nanotrack_head_sim.onnx", *, providers=None,
                  threads=1, confidence_threshold=0.0, debug=False,
-                 auto_update_template=False, template_fc_hz=0.0, cuda_graphs=False):
+                 auto_update_template=False, template_fc_hz=0.0, cuda_graphs=False, stabilize=True):
         if threads < 0 or not 0 <= confidence_threshold <= 1:
             raise ValueError("threads must be >= 0; confidence_threshold must be in [0, 1]")
         providers = ["CPUExecutionProvider"] if providers is None else list(providers)
@@ -95,6 +99,9 @@ class NanoTrackORT:
             print('CUDA Graphs: enabled (reusable per-target capture slots)')
         print(f"Feature transport: {self.feature_device}:{self.device_id} "
               f"({'resident I/O bindings' if self.feature_device != 'cpu' else 'host NumPy'})")
+        self.stabilize = stabilize
+        self._stabilizer = Stabilizer()
+        self.geometry_frame = None
         self.debug = debug
         self.auto_update_template = auto_update_template
         self.template_fc_hz = template_fc_hz
@@ -124,6 +131,8 @@ class NanoTrackORT:
         returned tracker. Sessions and read-only grid/window arrays are shared.
         """
         target = copy(self)
+        target._stabilizer = Stabilizer()
+        target.geometry_frame = None
         # Sessions are shared; writable device buffers/bindings belong to each target.
         target._backbone_buffers = {}
         target._head_buffers = None
@@ -311,6 +320,10 @@ class NanoTrackORT:
         features = self._features(crop)
         self.center_pos, self.size, self.channel_average = center, size, average
         self.template_features = features
+        self.geometry_frame = None
+        self._stabilizer.previous = None
+        if self.stabilize:
+            self._stabilizer.update(frame)
         self.template_pixels = crop
         self._last_update_time = self._last_template_time = perf_counter()
         self.template_image = image if self.debug else None
@@ -355,7 +368,7 @@ class NanoTrackORT:
             raise RuntimeError("Call init() first")
         return tuple(float(v) for v in np.concatenate((self.center_pos - self.size / 2, self.size)))
 
-    def update(self, frame, *, dt=None):
+    def update(self, frame, *, dt=None, homography=_ESTIMATE_MOTION, frame_no=None):
         """Return (success, xywh, raw foreground probability at chosen candidate).
 
         Upstream has no lost-target test. Default success means a finite prediction;
@@ -371,8 +384,32 @@ class NanoTrackORT:
         self._last_update_time = start
         side = np.sqrt(np.prod(self.size + self.CONTEXT * self.size.sum()))
         scale = self.TEMPLATE_SIZE / side
-        crop, image = self._crop(frame, self.center_pos, self.SEARCH_SIZE,
-                                 round(side * self.SEARCH_SIZE / self.TEMPLATE_SIZE), self.channel_average)
+        search_side = round(side * self.SEARCH_SIZE / self.TEMPLATE_SIZE)
+        previous = self._stabilizer.previous
+        matrix = None
+        if self.stabilize:
+            if homography is _ESTIMATE_MOTION:
+                matrix = self._stabilizer.update(frame, (self.bbox,))
+            elif frame_no is None or self.geometry_frame == frame_no - 1:
+                matrix = homography
+        inverse = None
+        if matrix is not None:
+            matrix = np.asarray(matrix, dtype=np.float64)
+            if matrix.shape == (3, 3) and np.isfinite(matrix).all() and abs(np.linalg.det(matrix)) > 1e-9:
+                inverse = np.linalg.inv(matrix)
+                origin = np.floor(self.center_pos - (search_side + 1) / 2 + .5)
+                if project_box((*origin, search_side, search_side), inverse) is None:
+                    inverse = None
+        if inverse is None:
+            crop, image = self._crop(frame, self.center_pos, self.SEARCH_SIZE,
+                                     search_side, self.channel_average)
+        else:
+            ratio = self.SEARCH_SIZE / search_side
+            x, y = (0.5 - origin) * ratio - 0.5
+            transform = np.array([[ratio, 0, x], [0, ratio, y], [0, 0, 1]]) @ matrix
+            image = cv2.warpPerspective(frame, transform, (self.SEARCH_SIZE, self.SEARCH_SIZE),
+                                        borderValue=tuple(map(int, self.channel_average)))
+            crop = np.ascontiguousarray(image.transpose(2, 0, 1)[None], dtype=np.float32)
         if self.debug:
             self.search_image = image
         search = self._features(crop)
@@ -380,6 +417,7 @@ class NanoTrackORT:
         if not np.isfinite(cls).all() or not np.isfinite(loc).all() or np.any(loc <= 0):
             self.last_tracking_ms = (perf_counter() - start) * 1000
             self.confidence = 0.0
+            self._stabilizer.previous = previous
             return False, self.bbox, 0.0
         logits = cls[0].reshape(2, -1)
         exps = np.exp(logits - logits.max(axis=0))
@@ -405,6 +443,16 @@ class NanoTrackORT:
         lr = penalty[best] * scores[best] * self.LR
         center = self.center_pos + selected[:2]
         size = self.size * (1-lr) + selected[2:] * lr
+        if inverse is not None:
+            projected = project_box((*(center - size / 2), *size), inverse)
+            if projected is None:
+                self._stabilizer.previous = previous
+                self.last_tracking_ms = (perf_counter() - start) * 1000
+                self.confidence = 0.0
+                return False, self.bbox, 0.0
+            low, size = projected
+            center = low + size / 2
+        self.geometry_frame = frame_no
         # Faithful upstream clipping: center and size, NOT four corners.
         boundary = np.array(frame.shape[1::-1])
         self.center_pos = np.clip(center, 0, boundary)

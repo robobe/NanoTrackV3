@@ -63,7 +63,7 @@ def iou(a, b):
 
 def main():
     OUT.mkdir(exist_ok=True)
-    tracker = NanoTrackORT(debug=True)
+    tracker = NanoTrackORT(debug=True, stabilize=False)
     reference = original_tracker(tracker)
     cap = cv2.VideoCapture(str(ROOT / "reference/girl_dance.mp4"))
     ok, first = cap.read()

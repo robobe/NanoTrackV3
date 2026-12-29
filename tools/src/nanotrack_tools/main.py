@@ -8,6 +8,7 @@ from time import perf_counter, sleep
 import cv2
 import numpy as np
 
+from nanotrack.stabilizer import Stabilizer
 from nanotrack.tracker import MODELS, NanoTrackORT
 from .recording import Recorder
 from .video_reader import VideoReader
@@ -63,6 +64,7 @@ class LiveROI:
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--no-stabilize", action="store_true", help="disable camera-motion compensation")
     parser.add_argument("--source", default="0", help="camera index or video path")
     parser.add_argument("--backbone", default=str(MODELS / "nanotrack_backbone_sim.onnx"))
     parser.add_argument("--head", default=str(MODELS / "nanotrack_head_sim.onnx"))
@@ -92,12 +94,13 @@ def main(argv=None):
     if args.record_fps is not None and (not math.isfinite(args.record_fps) or args.record_fps <= 0):
         parser.error("--record-fps must be finite and > 0")
     engine = NanoTrackORT(args.backbone, args.head, providers=args.providers,
-                           threads=args.threads, debug=args.debug, cuda_graphs=args.cuda_graphs)
+                           threads=args.threads, debug=args.debug, cuda_graphs=args.cuda_graphs, stabilize=not args.no_stabilize)
     source = int(args.source) if args.source.isdecimal() else args.source
     capture = VideoReader(source, args.prefetch) if isinstance(source, str) else cv2.VideoCapture(source)
     count, tracked, total_tracking, total_loop = 0, 0, 0.0, 0.0
     window = "NanoTrack V3 | a add | Tab next | r select | t reseed | u auto-template | d remove | v record | q quit"
     selection = LiveROI()
+    stabilizer = None if args.no_stabilize else Stabilizer()
     targets = {}
     trails = {}
     recorder = None
@@ -118,6 +121,7 @@ def main(argv=None):
         nonlocal next_id, selected
         target = engine.new_target()
         target.init(frame, roi)
+        target.geometry_frame = count or 1
         targets[next_id] = target
         trails[next_id] = deque(maxlen=args.trail_length)
         selected = next_id
@@ -161,10 +165,15 @@ def main(argv=None):
             frame_dt = video_dt if video_dt is not None else (0.0 if previous_capture_elapsed is None else captured_elapsed - previous_capture_elapsed)
             previous_capture_elapsed = captured_elapsed
             frame_tracking_ms = 0.0
+            motion = {}
+            if stabilizer is not None:
+                homography = stabilizer.update(frame, (target.bbox for target in targets.values()
+                                                       if target.geometry_frame == count))
+                motion = dict(homography=homography, frame_no=count + 1)
             for identity, target in targets.items():
                 target.auto_update_template = auto_template
                 target.template_fc_hz = template_fc
-                predictions[identity] = target.update(frame, dt=frame_dt)
+                predictions[identity] = target.update(frame, dt=frame_dt, **motion)
                 success, box, _ = predictions[identity]
                 if success:
                     trails[identity].append((round(box[0]+box[2]/2), round(box[1]+box[3]/2)))
@@ -260,6 +269,7 @@ def main(argv=None):
                     elif key == ord("t") and selected in targets:
                         target = targets[selected]
                         target.reseed(frame, target.bbox)
+                        target.geometry_frame = count
                     elif key == ord("d") and selected in targets:
                         del targets[selected]
                         del trails[selected]
@@ -273,6 +283,7 @@ def main(argv=None):
                 if roi is not None:
                     if replace_id in targets:
                         targets[replace_id].init(frame, roi)
+                        targets[replace_id].geometry_frame = count
                         trails[replace_id].clear()
                         selected = replace_id
                     else:
