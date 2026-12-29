@@ -8,11 +8,11 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
-import main
+from nanotrack import main
 from nanotrack import NanoTrackORT
 
 
-VIDEO = str(Path(__file__).resolve().parent / "reference/girl_dance.mp4")
+VIDEO = str(Path(__file__).resolve().parents[1] / "reference/girl_dance.mp4")
 
 
 class MultiObjectTests(unittest.TestCase):
@@ -22,7 +22,7 @@ class MultiObjectTests(unittest.TestCase):
         try:
             ok, frame = cap.read()
             self.assertTrue(ok)
-            with patch("nanotrack.ort.InferenceSession", side_effect=AssertionError("New session")):
+            with patch("nanotrack.tracker.ort.InferenceSession", side_effect=AssertionError("New session")):
                 first, second = engine.new_target(), engine.new_target()
                 first.init(frame, (200, 165, 185, 300))
                 second.init(frame, (440, 158, 197, 310))
@@ -70,12 +70,12 @@ class MultiObjectTests(unittest.TestCase):
                     11: ord("d"), 12: ord("q")}.get(tick, -1)
 
         with ExitStack() as stack:
-            stack.enter_context(patch.object(sys, "argv", ["main.py", "--source", VIDEO]))
+            stack.enter_context(patch.object(sys, "argv", ["nanotrack", "--source", VIDEO]))
             for name in ("namedWindow", "imshow", "destroyAllWindows"):
-                stack.enter_context(patch(f"main.cv2.{name}"))
-            stack.enter_context(patch("main.cv2.getWindowProperty", return_value=1))
-            stack.enter_context(patch("main.cv2.setMouseCallback", register))
-            stack.enter_context(patch("main.cv2.waitKey", wait))
+                stack.enter_context(patch(f"nanotrack.main.cv2.{name}"))
+            stack.enter_context(patch("nanotrack.main.cv2.getWindowProperty", return_value=1))
+            stack.enter_context(patch("nanotrack.main.cv2.setMouseCallback", register))
+            stack.enter_context(patch("nanotrack.main.cv2.waitKey", wait))
             stack.enter_context(patch.object(NanoTrackORT, "new_target", create))
             stack.enter_context(patch.object(NanoTrackORT, "init", initialize))
             main.main()

@@ -6,13 +6,13 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 import cv2
-import main
+from nanotrack import main
 
 
 class RecordingTest(unittest.TestCase):
     def test_video_and_tracking_alignment(self):
         with TemporaryDirectory() as folder:
-            args = ["main.py", "--source", "reference/girl_dance.mp4", "--headless",
+            args = ["nanotrack", "--source", "reference/girl_dance.mp4", "--headless",
                     "--bbox", "200", "165", "185", "300",
                     "--bbox", "440", "158", "197", "310",
                     "--max-frames", "12", "--record", "--record-dir", folder]

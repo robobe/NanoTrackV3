@@ -13,7 +13,7 @@ class AutoTemplateTests(unittest.TestCase):
     def test_refresh_order_state_and_toggle(self):
         fixed = NanoTrackORT(debug=True)
         adaptive = fixed.new_target()
-        cap = cv2.VideoCapture(str(Path(__file__).parent / "reference/girl_dance.mp4"))
+        cap = cv2.VideoCapture(str(Path(__file__).resolve().parents[1] / "reference/girl_dance.mp4"))
         try:
             ok, first = cap.read()
             self.assertTrue(ok)
@@ -24,7 +24,7 @@ class AutoTemplateTests(unittest.TestCase):
             ok, frame = cap.read()
             self.assertTrue(ok)
             expected = fixed.update(frame)
-            with patch("nanotrack.ort.InferenceSession", side_effect=AssertionError("New session")):
+            with patch("nanotrack.tracker.ort.InferenceSession", side_effect=AssertionError("New session")):
                 with patch.object(adaptive, "_features", wraps=adaptive._features) as infer:
                     actual = adaptive.update(frame)
                     self.assertEqual([c.args[0].shape for c in infer.call_args_list],

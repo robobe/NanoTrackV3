@@ -11,10 +11,10 @@ from time import perf_counter
 import cv2
 import numpy as np
 
-from nanotrack import NanoTrackORT
-from video_reader import VideoReader
+from .tracker import NanoTrackORT
+from .video_reader import VideoReader
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path.cwd()
 COLORS = [(0, 255, 0), (255, 100, 255), (0, 170, 255), (255, 160, 80)]
 
 
@@ -362,8 +362,7 @@ def main():
     # Validate every selected annotation file before starting a potentially long run.
     for clip in clips:
         load_annotations(pairs[clip][1])
-    engine = NanoTrackORT(ROOT/'models/nanotrack_backbone_sim.onnx', ROOT/'models/nanotrack_head_sim.onnx',
-                          providers=args.providers, threads=args.threads,
+    engine = NanoTrackORT(providers=args.providers, threads=args.threads,
                           auto_update_template=args.auto_template, template_fc_hz=args.template_fc,
                           cuda_graphs=args.cuda_graphs)
     args.output.mkdir(parents=True, exist_ok=False)

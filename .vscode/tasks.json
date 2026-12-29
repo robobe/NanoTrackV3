@@ -1,0 +1,33 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Prepare Purdue Dataset",
+      "type": "process",
+      "command": "uv",
+      "args": ["run", "--locked", "python", "scripts/prepare_purdue.py"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": "build",
+      "icon": { "id": "tools", "color": "terminal.ansiBlue" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Run nanotrack",
+      "type": "process",
+      "command": "uv",
+      "args": ["run", "nanotrack", "--source", "1"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "icon": { "id": "play", "color": "terminal.ansiGreen" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Run nanotrack-evaluate",
+      "type": "process",
+      "command": "uv",
+      "args": ["run", "nanotrack-evaluate", "--clips", "1"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "icon": { "id": "play", "color": "terminal.ansiGreen" },
+      "problemMatcher": []
+    }
+  ]
+}

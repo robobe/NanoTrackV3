@@ -4,11 +4,14 @@ Algorithm/config source is pinned in models/provenance.json. No TrackerNano API.
 """
 from time import perf_counter
 from copy import copy
+from pathlib import Path
 import weakref
 
 import cv2
 import numpy as np
 import onnxruntime as ort
+
+MODELS = Path(__file__).resolve().parent / "models"
 
 
 class _GraphPool:
@@ -39,8 +42,8 @@ class NanoTrackORT:
     WINDOW_INFLUENCE = 0.455
     LR = 0.348
 
-    def __init__(self, backbone_path="models/nanotrack_backbone_sim.onnx",
-                 head_path="models/nanotrack_head_sim.onnx", *, providers=None,
+    def __init__(self, backbone_path=MODELS / "nanotrack_backbone_sim.onnx",
+                 head_path=MODELS / "nanotrack_head_sim.onnx", *, providers=None,
                  threads=1, confidence_threshold=0.0, debug=False,
                  auto_update_template=False, template_fc_hz=0.0, cuda_graphs=False):
         if threads < 0 or not 0 <= confidence_threshold <= 1:
@@ -59,7 +62,7 @@ class NanoTrackORT:
         requested = set(p if isinstance(p, str) else p[0] for p in providers)
         unavailable = requested - set(ort.get_available_providers())
         if unavailable or not providers:
-            hint = " Install requirements-gpu.txt after uninstalling the CPU-only onnxruntime package." if 'CUDAExecutionProvider' in unavailable else ''
+            hint = " Select the GPU runtime with uv sync --no-group cpu --group gpu." if 'CUDAExecutionProvider' in unavailable else ''
             raise ValueError(f"Unavailable providers: {unavailable}; available: {ort.get_available_providers()}.{hint}")
         if 'CUDAExecutionProvider' in requested and hasattr(ort, 'preload_dlls'):
             # Load CUDA/cuDNN DLLs shipped by the NVIDIA pip packages on Windows.
@@ -74,7 +77,7 @@ class NanoTrackORT:
             print(f"{name} execution providers: {active}")
             if 'CUDAExecutionProvider' in requested and 'CUDAExecutionProvider' not in active:
                 raise RuntimeError(f"{name}: CUDA failed to initialize; refusing silent CPU fallback. "
-                                   "Check the CUDA/cuDNN DLL error above and requirements-gpu.txt.")
+                                   "Check the CUDA/cuDNN DLL error above and the GPU setup in README.md.")
         self.feature_device, self.device_id = self._select_feature_device(self.backbone, self.head)
         # CUDA convolution setup is expensive when a session alternates spatial
         # sizes. Keep one persistent session per crop size, shared by all targets.

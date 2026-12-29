@@ -3,15 +3,14 @@ import argparse
 from collections import deque
 from datetime import datetime, timezone
 import math
-from pathlib import Path
 from time import perf_counter
 
 import cv2
 import numpy as np
 
-from nanotrack import NanoTrackORT
-from recording import Recorder
-from video_reader import VideoReader
+from .tracker import MODELS, NanoTrackORT
+from .recording import Recorder
+from .video_reader import VideoReader
 
 
 class LiveROI:
@@ -65,9 +64,8 @@ class LiveROI:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", default="0", help="camera index or video path")
-    models = Path(__file__).resolve().parent / "models"
-    parser.add_argument("--backbone", default=str(models / "nanotrack_backbone_sim.onnx"))
-    parser.add_argument("--head", default=str(models / "nanotrack_head_sim.onnx"))
+    parser.add_argument("--backbone", default=str(MODELS / "nanotrack_backbone_sim.onnx"))
+    parser.add_argument("--head", default=str(MODELS / "nanotrack_head_sim.onnx"))
     parser.add_argument("--providers", nargs="+", default=["CPUExecutionProvider"])
     parser.add_argument("--cuda-graphs", action="store_true", help="GPU graph replay; requires CUDA first")
     parser.add_argument("--threads", type=int, default=1, help="ORT threads; 0 = runtime default")

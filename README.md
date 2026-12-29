@@ -3,22 +3,34 @@
 A small multi-object, arbitrary-ROI, axis-aligned bounding-box tracker. Runtime dependencies are
 NumPy, OpenCV and ONNX Runtime. No `cv2.TrackerNano`, detection, segmentation or pose code.
 
+[How NanoTrack V3 works](docs/how-nanotrack-works.md) explains the network, first template, and per-frame search update.
+
 ## Run
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run
+`uv sync --locked` from the repository root. uv selects Python 3.11 by default.
+For CPU tracking on Python 3.10, run `uv sync --locked --python 3.10`.
+
+The package and its models live in `src/nanotrack/`, tests in `tests/`, and
+model preparation and validation scripts in `scripts/`. Run the examples
+from the repository root to resolve relative video and dataset paths.
 
 ### Purdue dataset playback and evaluation
 
+Follow the [Purdue dataset preparation guide](docs/prepare-purdue-dataset.md) to download and arrange the videos and updated annotations.
+
 Watch the first clip with automatic annotation-based initialization:
 
-```powershell
-.venv\Scripts\python evaluate_purdue.py --clips 1
+```sh
+uv run nanotrack-evaluate --clips 1
 ```
 
 Run all clips in numerical order, or choose a subset:
 
-```powershell
-.venv\Scripts\python evaluate_purdue.py --clips all
-.venv\Scripts\python evaluate_purdue.py --clips 3,7,10-12
-.venv\Scripts\python evaluate_purdue.py --clips all --headless
+```sh
+uv run nanotrack-evaluate --clips all
+uv run nanotrack-evaluate --clips 3,7,10-12
+uv run nanotrack-evaluate --clips all --headless
 ```
 
 The runner discovers `Clip_N.mov` under `Videos/` and `Clip_N_refined.txt` under
@@ -55,9 +67,9 @@ cannot keep up. `--fast` removes pacing, and `--headless` always runs unpaced.
 
 To compare template experiments, use separate runs with identical initializations:
 
-```powershell
-.venv\Scripts\python evaluate_purdue.py --clips 1 --auto-template --template-fc 0
-.venv\Scripts\python evaluate_purdue.py --clips 1 --auto-template --template-fc 2
+```sh
+uv run nanotrack-evaluate --clips 1 --auto-template --template-fc 0
+uv run nanotrack-evaluate --clips 1 --auto-template --template-fc 2
 ```
 
 The default is a fixed template. Cutoff filtering applies only with `--auto-template`;
@@ -77,8 +89,8 @@ assisted tracking test, not detection/MOT evaluation. Refined annotations are th
 provided reference, not independently verified ground truth. Reported tracking FPS
 includes target initialization and updates, excluding decoding/rendering/pacing.
 
-```powershell
-.venv\Scripts\python -m unittest test_purdue.py
+```sh
+uv run python -m unittest tests.test_purdue
 ```
 
 ### GT-assisted recovery
@@ -86,8 +98,8 @@ includes target initialization and updates, excluding decoding/rendering/pacing.
 Purdue also supports **GT-assisted recovery** for watching repeated successes and
 failures without a single early slip spoiling the rest of the clip:
 
-```powershell
-.venv\Scripts\python evaluate_purdue.py --clips 1 --gt-reset
+```sh
+uv run nanotrack-evaluate --clips 1 --gt-reset
 ```
 
 Default: reset an ID after **3 consecutive annotated frames with IoU < 0.1**.
@@ -112,18 +124,10 @@ Omit `--gt-reset` to keep the original one-initialization-per-ID behavior.
 
 ### Interactive camera/video app
 
-From this directory in PowerShell (Python 3.10+):
-
-```powershell
-python -m venv .venv
-.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-python main.py --source 0
-python main.py --source "path/to/video.mp4"
+```sh
+uv run nanotrack --source 0
+uv run nanotrack --source "path/to/video.mp4"
 ```
-
-If activation is restricted, use `.venv\Scripts\python.exe` directly. On macOS/Linux,
-activate with `source .venv/bin/activate`.
 
 Drag a rectangle over the live feed and release the left mouse button to start
 tracking. Press `a` and drag again to add another object. The feed and existing
@@ -156,9 +160,9 @@ is sequential and its cost grows approximately with the number of targets.
 
 Repeat `--bbox` for multiple initial targets in repeatable/headless runs:
 
-```powershell
-python main.py --source reference/girl_dance.mp4 --bbox 200 165 185 300 --bbox 440 158 197 310
-python -m unittest test_multiobject.py
+```sh
+uv run nanotrack --source reference/girl_dance.mp4 --bbox 200 165 185 300 --bbox 440 158 197 310
+uv run python -m unittest tests.test_multiobject
 ```
 
 ## Continuous template experiment
@@ -166,8 +170,8 @@ python -m unittest test_multiobject.py
 Press `u` to toggle template updating for **all targets**, including subsequently
 added targets. The on-screen indicator shows its state. Start enabled with:
 
-```powershell
-python main.py --source 0 --auto-template --debug
+```sh
+uv run nanotrack --source 0 --auto-template --debug
 ```
 
 After each prediction, this mode refreshes the target's template with a fresh
@@ -248,31 +252,30 @@ AVI uses constant playback FPS (source FPS, or 30 if unavailable); override with
 If processing/camera timing varies, playback duration can differ from wall time;
 use the JSON timestamps for timing analysis. No audio is recorded.
 
-```powershell
-python main.py --source 0 --record --trail-length 90
-python -m unittest test_multiobject.py test_recording.py
+```sh
+uv run nanotrack --source 0 --record --trail-length 90
+uv run python -m unittest tests.test_multiobject tests.test_recording
 ```
 
 ## Models and the V3 export discrepancy
 
-Prepared V3 files are included in `models/nanotrack_backbone_sim.onnx` and
-`models/nanotrack_head_sim.onnx`. **Upstream does not supply V3 `_sim.onnx` files**
+Prepared V3 files are included in `src/nanotrack/models/nanotrack_backbone_sim.onnx` and
+`src/nanotrack/models/nanotrack_head_sim.onnx`. **Upstream does not supply V3 `_sim.onnx` files**
 at the inspected commit; files with those names under V1/V2 are different models.
 The actual sources are [V3 backbone](https://raw.githubusercontent.com/HonglinChu/SiamTrackers/248663fde6bf7c40190cf10ee396d5662919ecd3/NanoTrack/models/nanotrackv3/nanotrack_backbone.onnx)
 and [V3 head](https://raw.githubusercontent.com/HonglinChu/SiamTrackers/248663fde6bf7c40190cf10ee396d5662919ecd3/NanoTrack/models/nanotrackv3/nanotrack_head.onnx).
 
 The upstream backbone declares a fixed 255x255 input and 16x16 output, despite
-the tracker requiring both 127x127 and 255x255 crops. `prepare_models.py` makes
+the tracker requiring both 127x127 and 255x255 crops. `scripts/prepare_models.py` makes
 the backbone's spatial input/output metadata dynamic, then simplifies both
 graphs. Weights are unchanged. The fully convolutional backbone successfully
 produces 8x8 and 16x16 features in ORT. The head remains fixed-shape.
-Source and prepared SHA-256 hashes are recorded in `models/provenance.json`.
+Source and prepared SHA-256 hashes are recorded in `src/nanotrack/models/provenance.json`.
 
 To regenerate/download the models (these two extra packages are preparation-only):
 
-```powershell
-python -m pip install onnx onnxsim
-python prepare_models.py
+```sh
+uv run --group models python scripts/prepare_models.py
 ```
 
 The script compares prepared inference to the unsimplified graph at both input
@@ -324,11 +327,7 @@ Relevant primary sources: [V3 config](https://github.com/HonglinChu/SiamTrackers
 ```python
 from nanotrack import NanoTrackORT
 
-tracker = NanoTrackORT(
-    backbone_path="models/nanotrack_backbone_sim.onnx",
-    head_path="models/nanotrack_head_sim.onnx",
-    providers=["CPUExecutionProvider"],
-)
+tracker = NanoTrackORT()
 tracker.init(frame, (x, y, width, height))
 success, bbox, confidence = tracker.update(frame)
 tracker.reseed(frame, bbox)  # Same sessions; recomputes template, mean, geometry.
@@ -353,15 +352,14 @@ maximum raw score. Upstream has no lost-target threshold. `success` defaults to
 true for a finite prediction; optional `confidence_threshold=0.5` flags low
 scores without freezing or changing the original tracking algorithm.
 
-For NVIDIA CUDA, replace the CPU-only package in this virtual environment:
+For NVIDIA CUDA, select the GPU dependency group with Python 3.11 or newer.
 
-```powershell
-.venv\Scripts\python -m pip uninstall -y onnxruntime
-.venv\Scripts\python -m pip install -r requirements-gpu.txt
+```sh
+uv sync --locked --no-group cpu --group gpu
 ```
 
-`requirements-gpu.txt` is an alternative to `requirements.txt`, not an addition.
-Do not install both `onnxruntime` and `onnxruntime-gpu` into the same environment.
+Use `--no-group cpu --group gpu` on each CUDA `uv run` invocation.
+
 The GPU distribution still supports CPU execution. Its extras install CUDA/cuDNN
 runtime libraries; the tracker calls `preload_dlls()` before CUDA session creation.
 The pinned ORT 1.29 GPU package uses CUDA 13 and cuDNN 9, requiring a compatible
@@ -369,9 +367,9 @@ NVIDIA GPU/driver. See the [official CUDA requirements](https://onnxruntime.ai/d
 
 Then select CUDA in either app:
 
-```powershell
-python main.py --providers CUDAExecutionProvider CPUExecutionProvider
-python evaluate_purdue.py --clips 1 --providers CUDAExecutionProvider CPUExecutionProvider
+```sh
+uv run --no-group cpu --group gpu nanotrack --providers CUDAExecutionProvider CPUExecutionProvider
+uv run --no-group cpu --group gpu nanotrack-evaluate --clips 1 --providers CUDAExecutionProvider CPUExecutionProvider
 ```
 
 Use `onnxruntime.get_available_providers()` to see available providers. Unavailable
@@ -385,8 +383,8 @@ these small graphs; try `--threads 0` or another count on your machine.
 
 Enable CUDA Graph replay in either application with `--cuda-graphs`:
 
-```powershell
-.venv\Scripts\python evaluate_purdue.py --clips all --gt-reset --reset-iou 0 --reset-error-px 20 --providers CUDAExecutionProvider CPUExecutionProvider --cuda-graphs --headless
+```sh
+uv run --no-group cpu --group gpu nanotrack-evaluate --clips all --gt-reset --reset-iou 0 --reset-error-px 20 --providers CUDAExecutionProvider CPUExecutionProvider --cuda-graphs --headless
 ```
 
 CUDA must be the first provider. The Python equivalent is
@@ -420,7 +418,7 @@ This uses ground-truth availability to schedule work, changes the evaluation,
 and is labelled `annotated_only` in summaries and on screen. It is **off by default**;
 omit it for comparisons with earlier runs and for the ordinary tracking lifecycle.
 
-Tests: `python -m unittest discover -v`. The suite checks graph/ordinary inference
+Tests: `uv run python -m unittest discover -v`. The suite checks graph/ordinary inference
 agreement, template updating, reseeding, target isolation, capture-slot recycling,
 lossless prefetch including early shutdown, timestamps, and annotation gaps.
 All 15 tests passed on this host. Sequential runs on clip 50's first 600 frames,
@@ -472,7 +470,7 @@ tracker = NanoTrackORT(providers=[
 ])
 ```
 
-Transfer regression checks: `python -m unittest test_device_transfers -v`.
+Transfer regression checks: `uv run python -m unittest tests.test_device_transfers -v`.
 CUDA tests compare bound inference with ordinary inference on the same GPU,
 check stable buffer addresses, and check independent templates with shared sessions.
 The full 12-test suite passed on this host. After separating GPU backbone sessions
@@ -485,10 +483,10 @@ Upstream validation also passed with zero bbox error over 300 sample-video frame
 
 ## Validation and practical limits
 
-```powershell
-python validate.py
-python main.py --source reference/girl_dance.mp4
-python main.py --source reference/girl_dance.mp4 --bbox 440 158 197 310 --headless --max-frames 300
+```sh
+uv run python scripts/validate.py
+uv run nanotrack --source reference/girl_dance.mp4
+uv run nanotrack --source reference/girl_dance.mp4 --bbox 440 158 197 310 --headless --max-frames 300
 ```
 
 Validation uses the upstream sample video stored locally. It executes the original

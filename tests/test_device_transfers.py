@@ -48,7 +48,7 @@ class CudaTransferTests(unittest.TestCase):
 
         frame = rng.integers(0, 256, (400, 600, 3), dtype=np.uint8)
         first, second = engine.new_target(), engine.new_target()
-        with patch('nanotrack.ort.InferenceSession', side_effect=AssertionError('New session')), \
+        with patch('nanotrack.tracker.ort.InferenceSession', side_effect=AssertionError('New session')), \
              patch.object(engine.backbone, 'run', side_effect=AssertionError('Host feature path')), \
              patch.object(engine.template_backbone, 'run', side_effect=AssertionError('Host feature path')), \
              patch.object(engine.backbone, 'run_with_iobinding', wraps=engine.backbone.run_with_iobinding) as search_run, \

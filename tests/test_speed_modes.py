@@ -9,9 +9,9 @@ import numpy as np
 import onnxruntime as ort
 
 from nanotrack import NanoTrackORT
-from video_reader import VideoReader
-from evaluate_purdue import SequenceTracker
-from test_purdue import FakeEngine
+from nanotrack.video_reader import VideoReader
+from nanotrack.evaluate_purdue import SequenceTracker
+from tests.test_purdue import FakeEngine
 
 
 class SpeedModeTests(unittest.TestCase):
@@ -71,7 +71,7 @@ class SpeedModeTests(unittest.TestCase):
         rng = np.random.default_rng(42)
         frame = rng.integers(0, 256, (240, 320, 3), dtype=np.uint8)
         box = (100, 70, 40, 35)
-        with patch('nanotrack.ort.InferenceSession', side_effect=AssertionError('New session')):
+        with patch('nanotrack.tracker.ort.InferenceSession', side_effect=AssertionError('New session')):
             a.init(frame, box)
             b.init(frame, (200, 140, 30, 30))
             plain.init(frame, box)

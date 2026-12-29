@@ -14,7 +14,7 @@ BASE = f"https://raw.githubusercontent.com/HonglinChu/SiamTrackers/{COMMIT}/Nano
 
 
 def main():
-    root = Path(__file__).resolve().parent / "models"
+    root = Path(__file__).resolve().parents[1] / "src" / "nanotrack" / "models"
     root.mkdir(exist_ok=True)
     manifest = {"upstream_commit": COMMIT, "models": {}}
     options = ort.SessionOptions()
