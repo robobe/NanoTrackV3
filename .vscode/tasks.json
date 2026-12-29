@@ -2,6 +2,16 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "Build NanoTrack Wheel",
+      "type": "process",
+      "command": "uv",
+      "args": ["build", "--wheel", "--package", "${input:wheelPackage}"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": "build",
+      "icon": { "id": "tools", "color": "terminal.ansiBlue" },
+      "problemMatcher": []
+    },
+    {
       "label": "Prepare Purdue Dataset",
       "type": "process",
       "command": "uv",
@@ -15,7 +25,7 @@
       "label": "Run nanotrack",
       "type": "process",
       "command": "uv",
-      "args": ["run", "nanotrack", "--source", "1"],
+      "args": ["run", "--group", "dev", "nanotrack", "--source", "1"],
       "options": { "cwd": "${workspaceFolder}" },
       "icon": { "id": "play", "color": "terminal.ansiGreen" },
       "problemMatcher": []
@@ -24,10 +34,19 @@
       "label": "Run nanotrack-evaluate",
       "type": "process",
       "command": "uv",
-      "args": ["run", "nanotrack-evaluate", "--clips", "1"],
+      "args": ["run", "--group", "dev", "nanotrack-evaluate", "--clips", "1"],
       "options": { "cwd": "${workspaceFolder}" },
       "icon": { "id": "play", "color": "terminal.ansiGreen" },
       "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "wheelPackage",
+      "type": "pickString",
+      "description": "Choose a package to build as a wheel",
+      "options": ["nanotrack-v3", "nanotrack-tools"],
+      "default": "nanotrack-v3"
     }
   ]
 }

@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 import numpy as np
 
-from nanotrack.evaluate_purdue import SequenceTracker, box_metrics, clip_selection, discover, load_annotations
+from nanotrack_tools.evaluate_purdue import SequenceTracker, box_metrics, clip_selection, discover, load_annotations
 
 
 class FakeTracker:

@@ -40,13 +40,13 @@ Run a short headless evaluation from the repository root:
 
 ```sh
 uv sync --locked
-uv run nanotrack-evaluate --clips 1 --headless --max-frames 100
+uv run --group dev nanotrack-evaluate --clips 1 --headless --max-frames 100
 ```
 
-Check `summary.json` in the timestamped directory printed after `Results:`. To watch playback, run `uv run nanotrack-evaluate --clips 1` or choose **Run nanotrack-evaluate** in VS Code’s **Tasks: Run Task** menu.
+Check `summary.json` in the timestamped directory printed after `Results:`. To watch playback, run `uv run --group dev nanotrack-evaluate --clips 1` or choose **Run nanotrack-evaluate** in VS Code’s **Tasks: Run Task** menu.
 
 If you keep the files outside the repository, pass both directories explicitly:
 
 ```sh
-uv run nanotrack-evaluate --videos /path/to/Videos --annotations /path/to/Video_Annotation-v2 --clips 1
+uv run --group dev nanotrack-evaluate --videos /path/to/Videos --annotations /path/to/Video_Annotation-v2 --clips 1
 ```

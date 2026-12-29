@@ -1,0 +1,16 @@
+[project]
+name = "nanotrack-tools"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = ["nanotrack-v3"]
+
+[project.scripts]
+nanotrack = "nanotrack_tools.main:main"
+nanotrack-evaluate = "nanotrack_tools.evaluate_purdue:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+nanotrack-v3 = { workspace = true }

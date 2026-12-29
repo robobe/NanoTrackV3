@@ -11,7 +11,7 @@ from time import perf_counter
 import cv2
 import numpy as np
 
-from .tracker import NanoTrackORT
+from nanotrack.tracker import NanoTrackORT
 from .video_reader import VideoReader
 
 ROOT = Path.cwd()

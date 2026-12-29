@@ -22,8 +22,9 @@ def main():
     rng = np.random.default_rng(42)
     for kind in ("backbone", "head"):
         name = f"nanotrack_{kind}"
-        raw = root / f"{name}.onnx"
+        raw = root.parents[2] / "models" / f"{name}.onnx"
         if not raw.exists():
+            raw.parent.mkdir(exist_ok=True)
             urllib.request.urlretrieve(f"{BASE}/{name}.onnx", raw)
         model = onnx.load(raw)
         if kind == "backbone":

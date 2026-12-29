@@ -8,7 +8,7 @@ from time import perf_counter
 import cv2
 import numpy as np
 
-from .tracker import MODELS, NanoTrackORT
+from nanotrack.tracker import MODELS, NanoTrackORT
 from .recording import Recorder
 from .video_reader import VideoReader
 

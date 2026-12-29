@@ -8,7 +8,7 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
-from nanotrack import main
+from nanotrack_tools import main
 from nanotrack import NanoTrackORT
 
 
@@ -72,10 +72,10 @@ class MultiObjectTests(unittest.TestCase):
         with ExitStack() as stack:
             stack.enter_context(patch.object(sys, "argv", ["nanotrack", "--source", VIDEO]))
             for name in ("namedWindow", "imshow", "destroyAllWindows"):
-                stack.enter_context(patch(f"nanotrack.main.cv2.{name}"))
-            stack.enter_context(patch("nanotrack.main.cv2.getWindowProperty", return_value=1))
-            stack.enter_context(patch("nanotrack.main.cv2.setMouseCallback", register))
-            stack.enter_context(patch("nanotrack.main.cv2.waitKey", wait))
+                stack.enter_context(patch(f"nanotrack_tools.main.cv2.{name}"))
+            stack.enter_context(patch("nanotrack_tools.main.cv2.getWindowProperty", return_value=1))
+            stack.enter_context(patch("nanotrack_tools.main.cv2.setMouseCallback", register))
+            stack.enter_context(patch("nanotrack_tools.main.cv2.waitKey", wait))
             stack.enter_context(patch.object(NanoTrackORT, "new_target", create))
             stack.enter_context(patch.object(NanoTrackORT, "init", initialize))
             main.main()

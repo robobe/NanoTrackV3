@@ -5,11 +5,17 @@ NumPy, OpenCV and ONNX Runtime. No `cv2.TrackerNano`, detection, segmentation or
 
 [How NanoTrack V3 works](docs/how-nanotrack-works.md) explains the network, first template, and per-frame search update.
 
+## Build and install
+
+Build the tracker wheel with `uv build --wheel --package nanotrack-v3`. See the
+[build and installation guide](docs/build-and-install.md) for CPU and CUDA wheel
+installation and checkout setup.
+
 ## Run
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run
-`uv sync --locked` from the repository root. uv selects Python 3.11 by default.
-For CPU tracking on Python 3.10, run `uv sync --locked --python 3.10`.
+`uv sync --locked --group dev` from the repository root to install the CLI tools. uv selects Python 3.11 by default.
+For CPU tracking on Python 3.10, run `uv sync --locked --group dev --python 3.10`.
 
 The package and its models live in `src/nanotrack/`, tests in `tests/`, and
 model preparation and validation scripts in `scripts/`. Run the examples
@@ -18,19 +24,20 @@ from the repository root to resolve relative video and dataset paths.
 ### Purdue dataset playback and evaluation
 
 Follow the [Purdue dataset preparation guide](docs/prepare-purdue-dataset.md) to download and arrange the videos and updated annotations.
+See [How Purdue evaluation works](docs/how-purdue-evaluation-works.md) for the frame pipeline, metrics, and handling of camera motion.
 
 Watch the first clip with automatic annotation-based initialization:
 
 ```sh
-uv run nanotrack-evaluate --clips 1
+uv run --group dev nanotrack-evaluate --clips 1
 ```
 
 Run all clips in numerical order, or choose a subset:
 
 ```sh
-uv run nanotrack-evaluate --clips all
-uv run nanotrack-evaluate --clips 3,7,10-12
-uv run nanotrack-evaluate --clips all --headless
+uv run --group dev nanotrack-evaluate --clips all
+uv run --group dev nanotrack-evaluate --clips 3,7,10-12
+uv run --group dev nanotrack-evaluate --clips all --headless
 ```
 
 The runner discovers `Clip_N.mov` under `Videos/` and `Clip_N_refined.txt` under
@@ -68,8 +75,8 @@ cannot keep up. `--fast` removes pacing, and `--headless` always runs unpaced.
 To compare template experiments, use separate runs with identical initializations:
 
 ```sh
-uv run nanotrack-evaluate --clips 1 --auto-template --template-fc 0
-uv run nanotrack-evaluate --clips 1 --auto-template --template-fc 2
+uv run --group dev nanotrack-evaluate --clips 1 --auto-template --template-fc 0
+uv run --group dev nanotrack-evaluate --clips 1 --auto-template --template-fc 2
 ```
 
 The default is a fixed template. Cutoff filtering applies only with `--auto-template`;
@@ -90,7 +97,7 @@ provided reference, not independently verified ground truth. Reported tracking F
 includes target initialization and updates, excluding decoding/rendering/pacing.
 
 ```sh
-uv run python -m unittest tests.test_purdue
+uv run --group dev python -m unittest tests.test_purdue
 ```
 
 ### GT-assisted recovery
@@ -99,7 +106,7 @@ Purdue also supports **GT-assisted recovery** for watching repeated successes an
 failures without a single early slip spoiling the rest of the clip:
 
 ```sh
-uv run nanotrack-evaluate --clips 1 --gt-reset
+uv run --group dev nanotrack-evaluate --clips 1 --gt-reset
 ```
 
 Default: reset an ID after **3 consecutive annotated frames with IoU < 0.1**.
@@ -125,8 +132,8 @@ Omit `--gt-reset` to keep the original one-initialization-per-ID behavior.
 ### Interactive camera/video app
 
 ```sh
-uv run nanotrack --source 0
-uv run nanotrack --source "path/to/video.mp4"
+uv run --group dev nanotrack --source 0
+uv run --group dev nanotrack --source "path/to/video.mp4"
 ```
 
 Drag a rectangle over the live feed and release the left mouse button to start
@@ -161,8 +168,8 @@ is sequential and its cost grows approximately with the number of targets.
 Repeat `--bbox` for multiple initial targets in repeatable/headless runs:
 
 ```sh
-uv run nanotrack --source reference/girl_dance.mp4 --bbox 200 165 185 300 --bbox 440 158 197 310
-uv run python -m unittest tests.test_multiobject
+uv run --group dev nanotrack --source reference/girl_dance.mp4 --bbox 200 165 185 300 --bbox 440 158 197 310
+uv run --group dev python -m unittest tests.test_multiobject
 ```
 
 ## Continuous template experiment
@@ -171,7 +178,7 @@ Press `u` to toggle template updating for **all targets**, including subsequentl
 added targets. The on-screen indicator shows its state. Start enabled with:
 
 ```sh
-uv run nanotrack --source 0 --auto-template --debug
+uv run --group dev nanotrack --source 0 --auto-template --debug
 ```
 
 After each prediction, this mode refreshes the target's template with a fresh
@@ -253,8 +260,8 @@ If processing/camera timing varies, playback duration can differ from wall time;
 use the JSON timestamps for timing analysis. No audio is recorded.
 
 ```sh
-uv run nanotrack --source 0 --record --trail-length 90
-uv run python -m unittest tests.test_multiobject tests.test_recording
+uv run --group dev nanotrack --source 0 --record --trail-length 90
+uv run --group dev python -m unittest tests.test_multiobject tests.test_recording
 ```
 
 ## Models and the V3 export discrepancy
@@ -368,8 +375,8 @@ NVIDIA GPU/driver. See the [official CUDA requirements](https://onnxruntime.ai/d
 Then select CUDA in either app:
 
 ```sh
-uv run --no-group cpu --group gpu nanotrack --providers CUDAExecutionProvider CPUExecutionProvider
-uv run --no-group cpu --group gpu nanotrack-evaluate --clips 1 --providers CUDAExecutionProvider CPUExecutionProvider
+uv run --no-group cpu --group gpu --group dev nanotrack --providers CUDAExecutionProvider CPUExecutionProvider
+uv run --no-group cpu --group gpu --group dev nanotrack-evaluate --clips 1 --providers CUDAExecutionProvider CPUExecutionProvider
 ```
 
 Use `onnxruntime.get_available_providers()` to see available providers. Unavailable
@@ -384,7 +391,7 @@ these small graphs; try `--threads 0` or another count on your machine.
 Enable CUDA Graph replay in either application with `--cuda-graphs`:
 
 ```sh
-uv run --no-group cpu --group gpu nanotrack-evaluate --clips all --gt-reset --reset-iou 0 --reset-error-px 20 --providers CUDAExecutionProvider CPUExecutionProvider --cuda-graphs --headless
+uv run --no-group cpu --group gpu --group dev nanotrack-evaluate --clips all --gt-reset --reset-iou 0 --reset-error-px 20 --providers CUDAExecutionProvider CPUExecutionProvider --cuda-graphs --headless
 ```
 
 CUDA must be the first provider. The Python equivalent is
@@ -418,7 +425,7 @@ This uses ground-truth availability to schedule work, changes the evaluation,
 and is labelled `annotated_only` in summaries and on screen. It is **off by default**;
 omit it for comparisons with earlier runs and for the ordinary tracking lifecycle.
 
-Tests: `uv run python -m unittest discover -v`. The suite checks graph/ordinary inference
+Tests: `uv run --group dev python -m unittest discover -v`. The suite checks graph/ordinary inference
 agreement, template updating, reseeding, target isolation, capture-slot recycling,
 lossless prefetch including early shutdown, timestamps, and annotation gaps.
 All 15 tests passed on this host. Sequential runs on clip 50's first 600 frames,
@@ -470,7 +477,7 @@ tracker = NanoTrackORT(providers=[
 ])
 ```
 
-Transfer regression checks: `uv run python -m unittest tests.test_device_transfers -v`.
+Transfer regression checks: `uv run --group dev python -m unittest tests.test_device_transfers -v`.
 CUDA tests compare bound inference with ordinary inference on the same GPU,
 check stable buffer addresses, and check independent templates with shared sessions.
 The full 12-test suite passed on this host. After separating GPU backbone sessions
@@ -485,8 +492,8 @@ Upstream validation also passed with zero bbox error over 300 sample-video frame
 
 ```sh
 uv run python scripts/validate.py
-uv run nanotrack --source reference/girl_dance.mp4
-uv run nanotrack --source reference/girl_dance.mp4 --bbox 440 158 197 310 --headless --max-frames 300
+uv run --group dev nanotrack --source reference/girl_dance.mp4
+uv run --group dev nanotrack --source reference/girl_dance.mp4 --bbox 440 158 197 310 --headless --max-frames 300
 ```
 
 Validation uses the upstream sample video stored locally. It executes the original

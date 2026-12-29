@@ -9,8 +9,8 @@ import numpy as np
 import onnxruntime as ort
 
 from nanotrack import NanoTrackORT
-from nanotrack.video_reader import VideoReader
-from nanotrack.evaluate_purdue import SequenceTracker
+from nanotrack_tools.video_reader import VideoReader
+from nanotrack_tools.evaluate_purdue import SequenceTracker
 from tests.test_purdue import FakeEngine
 
 

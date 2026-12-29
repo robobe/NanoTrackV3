@@ -1,1 +1,1 @@
-uv run nanotrack --source 0
+uv run --group dev nanotrack --source 0

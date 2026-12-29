@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 import cv2
-from nanotrack import main
+from nanotrack_tools import main
 
 
 class RecordingTest(unittest.TestCase):
