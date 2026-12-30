@@ -5,11 +5,28 @@ import cv2
 import numpy as np
 
 from nanotrack import NanoTrackORT
+from nanotrack import parameters as params
 from nanotrack_tools.evaluate_purdue import SequenceTracker
 from nanotrack.stabilizer import Stabilizer, project_center
 
 
 class StabilizerTests(unittest.TestCase):
+    def test_corner_refresh_after_interval_and_failed_flow(self):
+        frame = np.random.default_rng(3).integers(0, 256, (240, 320, 3), dtype=np.uint8)
+        estimator = Stabilizer()
+        with patch.object(params, "MOTION_CORNER_REFRESH_INTERVAL", 3), \
+                patch.object(cv2, "goodFeaturesToTrack", wraps=cv2.goodFeaturesToTrack) as detect:
+            estimator.update(frame)
+            for _ in range(3):
+                self.assertIsNotNone(estimator.update(frame))
+            self.assertEqual(detect.call_count, 1)
+            self.assertIsNotNone(estimator.update(frame))
+            self.assertEqual(detect.call_count, 2)
+            with patch.object(cv2, "calcOpticalFlowPyrLK", return_value=(None, None, None)):
+                self.assertIsNone(estimator.update(frame))
+            self.assertIsNotNone(estimator.update(frame))
+            self.assertEqual(detect.call_count, 3)
+
     def test_estimates_current_to_previous_and_rejects_blank(self):
         gray = np.random.default_rng(4).integers(0, 256, (240, 320), dtype=np.uint8)
         image = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)

@@ -4,3 +4,4 @@ providers:
   - CPUExecutionProvider
 stabilize: true
 fast: true  # Process frames without source FPS pacing.
+cuda_graphs: true  # Replay CUDA inference graphs to reduce per-frame overhead.

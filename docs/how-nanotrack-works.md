@@ -78,7 +78,9 @@ axis-aligned search crop at that point. The network's predicted offset is relati
 to the projected center, and the tracker updates width and height from the
 network's output in the usual way.
 
-The apps share one motion estimate across targets. If the estimate is unreliable
+The apps share one motion estimate across targets. The stabilizer reuses tracked
+background corners and refreshes them every three frame pairs, earlier if fewer
+than 80 usable points remain, or after a failed estimate. If the estimate is unreliable
 or the projected center falls outside the frame, the tracker searches around the
 previous center. Use `--no-stabilize` in the CLI
 or `NanoTrackORT(stabilize=False)` in Python to disable compensation.

@@ -18,17 +18,24 @@ class Stabilizer:
         size = (max(1, round(width * scale)), max(1, round(height * scale)))
         image = cv2.resize(frame, size, interpolation=cv2.INTER_AREA) if scale < 1 else frame
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-        previous, self.previous = self.previous, (gray, (height, width))
+        previous, self.previous = self.previous, (gray, (height, width), None, 0)
         if previous is None or previous[1] != (height, width):
             return None
-        old = previous[0]
+        old, _, points, age = previous
         sx, sy = size[0] / width, size[1] / height
         mask = np.full(old.shape, 255, np.uint8)
         for x, y, w, h in boxes:
             cv2.rectangle(mask, (int(x * sx), int(y * sy)),
                           (int((x + w) * sx), int((y + h) * sy)), 0, cv2.FILLED)
-        points = cv2.goodFeaturesToTrack(old, params.MOTION_MAX_CORNERS, params.MOTION_CORNER_QUALITY,
-                                         params.MOTION_CORNER_SPACING, mask=mask)
+        if age >= params.MOTION_CORNER_REFRESH_INTERVAL:
+            points = None
+        if points is not None:
+            x, y = points[:, 0].astype(int).T
+            points = points[mask[y, x] != 0]
+        if points is None or len(points) < params.MOTION_MIN_CACHED_CORNERS:
+            points = cv2.goodFeaturesToTrack(old, params.MOTION_MAX_CORNERS, params.MOTION_CORNER_QUALITY,
+                                             params.MOTION_CORNER_SPACING, mask=mask)
+            age = 0
         if points is None or len(points) < params.MOTION_MIN_INLIERS:
             return None
         moved, status, _ = cv2.calcOpticalFlowPyrLK(
@@ -46,7 +53,13 @@ class Stabilizer:
         # OpenCV resize maps pixel centers with a half-pixel offset.
         resize = np.array([[sx, 0, (sx - 1) / 2], [0, sy, (sy - 1) / 2], [0, 0, 1]])
         matrix = np.linalg.inv(resize) @ matrix @ resize
-        return matrix if np.isfinite(matrix).all() and abs(np.linalg.det(matrix)) > params.MOTION_DETERMINANT_EPSILON else None
+        if not np.isfinite(matrix).all() or abs(np.linalg.det(matrix)) <= params.MOTION_DETERMINANT_EPSILON:
+            return None
+        if params.MOTION_CORNER_REFRESH_INTERVAL > 1:
+            tracked = moved[valid][inliers.ravel().astype(bool)]
+            inside = ((tracked >= 0) & (tracked < np.array(size))).all(axis=(1, 2))
+            self.previous = (gray, (height, width), tracked[inside], age + 1)
+        return matrix
 
 
 def project_center(center, matrix):
