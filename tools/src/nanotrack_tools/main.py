@@ -79,6 +79,7 @@ def tracking_parser():
     parser.add_argument("--template-fc", type=float, default=params.CLI_TEMPLATE_FC_HZ, help="template temporal low-pass cutoff in Hz; 0 bypasses (default 2)")
     parser.add_argument("--bbox", nargs=4, type=float, action="append", metavar=("X", "Y", "W", "H"), help="initial ROI; repeat for multiple targets")
     parser.add_argument("--headless", action="store_true", default=params.HEADLESS, help="benchmark without windows; requires --bbox")
+    parser.add_argument("--fast", action="store_true", default=params.LIVE_FAST, help="play video without source FPS pacing")
     parser.add_argument("--max-frames", type=int, default=params.MAX_FRAMES)
     parser.add_argument("--trail-length", type=int, default=params.TRAIL_LENGTH, help="center positions per target; 0 disables trails")
     parser.add_argument("--record", action="store_true", default=params.RECORD_ENABLED, help="start recording immediately (also works headless)")
@@ -126,6 +127,7 @@ def run_tracking(args):
     record_fps = args.record_fps or capture.get(cv2.CAP_PROP_FPS)
     source_fps = capture.get(cv2.CAP_PROP_FPS)
     video_dt = 1 / source_fps if isinstance(source, str) and math.isfinite(source_fps) and source_fps > 0 else None
+    pace_playback = video_dt is not None and not args.fast
     previous_capture_elapsed = None
     selected = None
     next_id = 1
@@ -246,7 +248,7 @@ def run_tracking(args):
                     cv2.imshow("Search (BGR)", target.search_image)
                     print(f"ID={selected} confidence={target.confidence:.4f} bbox={target.bbox}")
                 delay = 1
-                if video_dt is not None:
+                if pace_playback:
                     # Keep a playback clock across decode and inference, and rebase if processing falls behind.
                     playback_deadline = max(playback_deadline + video_dt, perf_counter())
                     delay = max(1, round(1000 * (playback_deadline - perf_counter())))
@@ -305,7 +307,7 @@ def run_tracking(args):
                     replace_id = None
                 if cv2.getWindowProperty(window, cv2.WND_PROP_VISIBLE) < 1:
                     break
-                if video_dt is not None:
+                if pace_playback:
                     # HighGUI can return early when a key is pressed.
                     sleep(max(0, playback_deadline - perf_counter()))
             finished = bool(args.max_frames and count >= args.max_frames)

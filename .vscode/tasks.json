@@ -7,7 +7,7 @@
       "command": "uv",
       "args": [
         "run", "--locked", "--no-default-groups", "--group", "${input:videoTrackingDevice}",
-        "--group", "dev", "nanotrack-select-video", "config/select-video-${input:videoTrackingDevice}.yaml"
+        "--group", "dev", "nanotrack-select-video", "config/select-video-${input:videoTrackingDevice}-${input:videoPlaybackMode}.yaml"
       ],
       "options": { "cwd": "${workspaceFolder}" },
       "icon": { "id": "play", "color": "terminal.ansiGreen" },
@@ -77,6 +77,13 @@
       "description": "Choose CPU or GPU (NVIDIA CUDA) for video tracking",
       "options": ["cpu", "gpu"],
       "default": "cpu"
+    },
+    {
+      "id": "videoPlaybackMode",
+      "type": "pickString",
+      "description": "Choose movie FPS or fast playback",
+      "options": ["movie-fps", "fast"],
+      "default": "movie-fps"
     },
     {
       "id": "wheelPackage",

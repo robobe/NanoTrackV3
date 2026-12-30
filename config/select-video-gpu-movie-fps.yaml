@@ -1,0 +1,6 @@
+# Run with the uv GPU dependency group.
+providers:
+  - CUDAExecutionProvider
+  - CPUExecutionProvider
+stabilize: true
+fast: false  # Set to true to play without source FPS pacing.

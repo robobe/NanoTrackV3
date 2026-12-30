@@ -2,3 +2,4 @@
 providers:
   - CPUExecutionProvider
 stabilize: true
+fast: false  # Set to true to play without source FPS pacing.

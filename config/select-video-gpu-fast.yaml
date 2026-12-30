@@ -3,3 +3,4 @@ providers:
   - CUDAExecutionProvider
   - CPUExecutionProvider
 stabilize: true
+fast: true  # Process frames without source FPS pacing.

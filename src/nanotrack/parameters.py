@@ -92,6 +92,7 @@ EVALUATION_RESET_PATIENCE = 3  # Consecutive bad annotated frames required befor
 EVALUATION_SUCCESS_IOU = 0.5  # IoU threshold for the reported success fraction.
 
 # Display and playback
+LIVE_FAST = False  # Skip source FPS pacing in the tracking preview when enabled.
 TRAIL_LENGTH = 60  # Number of recent target centers retained for drawing.
 DISPLAY_WIDTH = 1280  # Maximum width of the evaluation window in pixels.
 LIVE_COLORS = ((0, 255, 0), (255, 180, 0), (0, 140, 255),
