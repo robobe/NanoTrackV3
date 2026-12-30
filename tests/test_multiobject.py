@@ -22,7 +22,7 @@ class MultiObjectTests(unittest.TestCase):
         try:
             ok, frame = cap.read()
             self.assertTrue(ok)
-            with patch("nanotrack.tracker.ort.InferenceSession", side_effect=AssertionError("New session")):
+            with patch("onnxruntime.InferenceSession", side_effect=AssertionError("New session")):
                 first, second = engine.new_target(), engine.new_target()
                 first.init(frame, (200, 165, 185, 300))
                 second.init(frame, (440, 158, 197, 310))

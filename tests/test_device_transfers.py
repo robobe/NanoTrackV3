@@ -6,6 +6,7 @@ import numpy as np
 import onnxruntime as ort
 
 from nanotrack import NanoTrackORT
+from nanotrack.backend.base import select_feature_device
 
 
 class DeviceRoutingTests(unittest.TestCase):
@@ -16,12 +17,12 @@ class DeviceRoutingTests(unittest.TestCase):
         cpu = session(['CPUExecutionProvider', 'CUDAExecutionProvider'])
         cuda = session(['CUDAExecutionProvider', 'CPUExecutionProvider'],
                        {'CUDAExecutionProvider': {'device_id': '2'}})
-        self.assertEqual(NanoTrackORT._select_feature_device(cpu, cpu), ('cpu', 0))
-        self.assertEqual(NanoTrackORT._select_feature_device(cuda, cuda), ('cuda', 2))
+        self.assertEqual(select_feature_device(cpu, cpu), ('cpu', 0))
+        self.assertEqual(select_feature_device(cuda, cuda), ('cuda', 2))
         other = session(['DmlExecutionProvider', 'CPUExecutionProvider'])
-        self.assertEqual(NanoTrackORT._select_feature_device(other, other), ('cpu', 0))
+        self.assertEqual(select_feature_device(other, other), ('cpu', 0))
         with self.assertRaises(ValueError):
-            NanoTrackORT._select_feature_device(cpu, cuda)
+            select_feature_device(cpu, cuda)
 
 
 @unittest.skipUnless('CUDAExecutionProvider' in ort.get_available_providers(),
@@ -48,7 +49,7 @@ class CudaTransferTests(unittest.TestCase):
 
         frame = rng.integers(0, 256, (400, 600, 3), dtype=np.uint8)
         first, second = engine.new_target(), engine.new_target()
-        with patch('nanotrack.tracker.ort.InferenceSession', side_effect=AssertionError('New session')), \
+        with patch('onnxruntime.InferenceSession', side_effect=AssertionError('New session')), \
              patch.object(engine.backbone, 'run', side_effect=AssertionError('Host feature path')), \
              patch.object(engine.template_backbone, 'run', side_effect=AssertionError('Host feature path')), \
              patch.object(engine.backbone, 'run_with_iobinding', wraps=engine.backbone.run_with_iobinding) as search_run, \
@@ -67,12 +68,12 @@ class CudaTransferTests(unittest.TestCase):
                 self.assertTrue(np.isfinite(bbox).all())
                 self.assertTrue(0 <= confidence <= 1)
             buffers = {k: (v[0].data_ptr(), v[1].data_ptr())
-                       for k, v in first._backbone_buffers.items()}
+                       for k, v in first._backend._backbone_buffers.items()}
             first.reseed(frame, (130, 100, 60, 40))
             first.update(frame)
             self.assertEqual(pointer, first.template_features.data_ptr())
             self.assertEqual(buffers, {k: (v[0].data_ptr(), v[1].data_ptr())
-                                       for k, v in first._backbone_buffers.items()})
+                                       for k, v in first._backend._backbone_buffers.items()})
             np.testing.assert_array_equal(saved, second.template_features.numpy())
             self.assertIs(first.backbone, second.backbone)
             self.assertIs(first.template_backbone, second.template_backbone)

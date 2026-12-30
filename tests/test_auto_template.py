@@ -24,7 +24,7 @@ class AutoTemplateTests(unittest.TestCase):
             ok, frame = cap.read()
             self.assertTrue(ok)
             expected = fixed.update(frame)
-            with patch("nanotrack.tracker.ort.InferenceSession", side_effect=AssertionError("New session")):
+            with patch("onnxruntime.InferenceSession", side_effect=AssertionError("New session")):
                 with patch.object(adaptive, "_features", wraps=adaptive._features) as infer:
                     actual = adaptive.update(frame)
                     self.assertEqual([c.args[0].shape for c in infer.call_args_list],

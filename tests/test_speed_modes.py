@@ -71,7 +71,7 @@ class SpeedModeTests(unittest.TestCase):
         rng = np.random.default_rng(42)
         frame = rng.integers(0, 256, (240, 320, 3), dtype=np.uint8)
         box = (100, 70, 40, 35)
-        with patch('nanotrack.tracker.ort.InferenceSession', side_effect=AssertionError('New session')):
+        with patch('onnxruntime.InferenceSession', side_effect=AssertionError('New session')):
             a.init(frame, box)
             b.init(frame, (200, 140, 30, 30))
             plain.init(frame, box)
@@ -86,16 +86,16 @@ class SpeedModeTests(unittest.TestCase):
                 np.testing.assert_allclose(actual[1], expected[1], atol=1e-4, rtol=1e-5)
                 self.assertAlmostEqual(actual[2], expected[2], places=5)
             np.testing.assert_array_equal(saved, b.template_features.numpy())
-            slot = a._graph_slot
+            slot = a._backend._graph_slot
             del a
             gc.collect()
             replacement = engine.new_target()
-            self.assertIs(replacement._graph_slot, slot)
+            self.assertIs(replacement._backend._graph_slot, slot)
             replacement.init(frame, box)
             plain.init(frame, box)
             np.testing.assert_allclose(replacement.update(frame, dt=1/30)[1],
                                        plain.update(frame, dt=1/30)[1], atol=1e-4, rtol=1e-5)
-            self.assertEqual(len(engine._graph_pool.slots), 3)
+            self.assertEqual(len(engine._backend._graph_pool.slots), 3)
 
 
 if __name__ == '__main__':

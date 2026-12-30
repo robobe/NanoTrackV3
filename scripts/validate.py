@@ -108,7 +108,7 @@ def main():
     # Reseed and normal update must never construct new sessions.
     ids = (id(tracker.backbone), id(tracker.head))
     old_template = tracker.template_features.copy()
-    with patch("nanotrack.tracker.ort.InferenceSession", side_effect=AssertionError("Session recreated")):
+    with patch("onnxruntime.InferenceSession", side_effect=AssertionError("Session recreated")):
         with patch.object(tracker, "_features", wraps=tracker._features) as infer:
             tracker.reseed(first, initial)
             tracker.update(first)
