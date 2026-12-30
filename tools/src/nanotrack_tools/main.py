@@ -64,7 +64,7 @@ class LiveROI:
                 cv2.rectangle(image, self.anchor, self.cursor, (0, 255, 255), 2)
 
 
-def main(argv=None):
+def tracking_parser():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--no-stabilize", action="store_true", default=not params.STABILIZE, help="disable camera-motion compensation")
     parser.add_argument("--source", default=params.DEFAULT_SOURCE, help="camera index or video path")
@@ -84,7 +84,10 @@ def main(argv=None):
     parser.add_argument("--record", action="store_true", default=params.RECORD_ENABLED, help="start recording immediately (also works headless)")
     parser.add_argument("--record-dir", default=params.RECORD_DIR, help="parent directory for recording sessions")
     parser.add_argument("--record-fps", type=float, help="video playback FPS; defaults to source FPS or 30")
-    args = parser.parse_args(argv)
+    return parser
+
+
+def validate_tracking_options(args, parser):
     if args.prefetch < 0:
         parser.error('--prefetch must be nonnegative')
     if args.headless and args.bbox is None:
@@ -95,6 +98,16 @@ def main(argv=None):
         parser.error("--template-fc must be finite and >= 0")
     if args.record_fps is not None and (not math.isfinite(args.record_fps) or args.record_fps <= 0):
         parser.error("--record-fps must be finite and > 0")
+
+
+def main(argv=None):
+    parser = tracking_parser()
+    args = parser.parse_args(argv)
+    validate_tracking_options(args, parser)
+    run_tracking(args)
+
+
+def run_tracking(args):
     engine = NanoTrackORT(args.backbone, args.head, providers=args.providers,
                            threads=args.threads, debug=args.debug, cuda_graphs=args.cuda_graphs, stabilize=not args.no_stabilize)
     source = int(args.source) if args.source.isdecimal() else args.source

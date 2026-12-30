@@ -5,7 +5,10 @@
       "label": "Select Video and Track",
       "type": "process",
       "command": "uv",
-      "args": ["run", "--locked", "--group", "dev", "nanotrack-select-video"],
+      "args": [
+        "run", "--locked", "--no-default-groups", "--group", "${input:videoTrackingDevice}",
+        "--group", "dev", "nanotrack-select-video", "config/select-video-${input:videoTrackingDevice}.yaml"
+      ],
       "options": { "cwd": "${workspaceFolder}" },
       "icon": { "id": "play", "color": "terminal.ansiGreen" },
       "problemMatcher": []
@@ -68,6 +71,13 @@
     }
   ],
   "inputs": [
+    {
+      "id": "videoTrackingDevice",
+      "type": "pickString",
+      "description": "Choose CPU or GPU (NVIDIA CUDA) for video tracking",
+      "options": ["cpu", "gpu"],
+      "default": "cpu"
+    },
     {
       "id": "wheelPackage",
       "type": "pickString",

@@ -1,0 +1,5 @@
+# Run with the uv GPU dependency group.
+providers:
+  - CUDAExecutionProvider
+  - CPUExecutionProvider
+stabilize: true

@@ -137,8 +137,21 @@ uv run --group dev nanotrack --source "path/to/video.mp4"
 ```
 
 To choose a video in a file dialog and draw the initial box on its first frame,
-run `uv run --group dev nanotrack-select-video`. This needs a desktop session
-and Python with Tk support. Video previews use the source FPS reported by OpenCV.
+use the **Select Video and Track** VS Code task and choose `cpu` or `gpu`
+(NVIDIA CUDA). You can also run the picker with a YAML config:
+
+```sh
+uv run --group dev nanotrack-select-video config/select-video-cpu.yaml
+uv run --no-group cpu --group gpu --group dev nanotrack-select-video config/select-video-gpu.yaml
+```
+
+The YAML file is the picker's only argument. Optional keys include `stabilize`,
+`providers`, `threads`, `cuda_graphs`, `prefetch`, `backbone`, `head`, `debug`,
+`auto_template`, `template_fc`, `max_frames`, `trail_length`, `record`,
+`record_dir`, and `record_fps`. Omitted keys use the tracking app's defaults.
+Relative model and recording paths are resolved from the working directory.
+
+The picker needs a desktop session and Python with Tk support. Video previews use the source FPS reported by OpenCV.
 If tracking falls behind, playback slows and keeps each frame.
 
 Drag a rectangle over the live feed and release the left mouse button to start

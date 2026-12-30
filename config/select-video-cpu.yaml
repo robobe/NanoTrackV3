@@ -1,0 +1,4 @@
+# The video and initial bounding box are selected in the dialogs.
+providers:
+  - CPUExecutionProvider
+stabilize: true

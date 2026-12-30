@@ -97,7 +97,7 @@ class NanoTrackORT:
 
     def _run_head(self, template, search):
         return self._backend.run_head(template, search)
-q
+
     @staticmethod
     def _validate_frame(frame):
         if not isinstance(frame, np.ndarray) or frame.dtype != np.uint8 or frame.ndim != 3 or frame.shape[2] != params.IMAGE_CHANNELS or min(frame.shape[:2]) < params.MIN_FRAME_SIDE:

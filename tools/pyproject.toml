@@ -2,7 +2,7 @@
 name = "nanotrack-tools"
 version = "0.1.0"
 requires-python = ">=3.10"
-dependencies = ["nanotrack-v3"]
+dependencies = ["nanotrack-v3", "PyYAML>=6"]
 
 [project.scripts]
 nanotrack = "nanotrack_tools.main:main"
