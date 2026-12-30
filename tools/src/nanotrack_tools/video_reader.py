@@ -4,9 +4,11 @@ from threading import Event, Thread
 
 import cv2
 
+from nanotrack import parameters as params
+
 
 class VideoReader:
-    def __init__(self, path, prefetch=2):
+    def __init__(self, path, prefetch=params.PREFETCH_FRAMES):
         if prefetch < 0:
             raise ValueError('prefetch must be nonnegative')
         self.capture = cv2.VideoCapture(str(path))
@@ -39,7 +41,7 @@ class VideoReader:
     def _put(self, item):
         while not self.stop.is_set():
             try:
-                self.queue.put(item, timeout=0.1)
+                self.queue.put(item, timeout=params.PREFETCH_PUT_TIMEOUT)
                 return True
             except Full:
                 pass

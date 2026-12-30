@@ -6,23 +6,30 @@ from tempfile import TemporaryDirectory
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
+from nanotrack import parameters as params
+
+if __package__:
+    from . import dev_parameters as dev
+else:
+    import dev_parameters as dev
+
 ROOT = Path(__file__).resolve().parents[1]
 DATASETS = (
     (
-        "Videos",
-        "https://www.datadepot.rcac.purdue.edu/bouman/data/uav/Videos.zip",
-        "Clip_{}.mov",
+        params.EVALUATION_VIDEOS_DIR,
+        dev.PURDUE_VIDEO_URL,
+        dev.PURDUE_VIDEO_NAME,
     ),
     (
-        "Video_Annotation-v2",
-        "https://charlesbouman.org/UAV_Dataset/Video_Annotation-v2.zip",
-        "Clip_{}_refined.txt",
+        params.EVALUATION_ANNOTATIONS_DIR,
+        dev.PURDUE_ANNOTATION_URL,
+        dev.PURDUE_ANNOTATION_NAME,
     ),
 )
 
 
 def prepare(folder, url, filename_pattern):
-    expected = {filename_pattern.format(clip) for clip in range(1, 51)}
+    expected = {filename_pattern.format(clip) for clip in range(1, dev.PURDUE_CLIP_COUNT + 1)}
     existing = {
         path.name for path in (ROOT / folder).rglob("Clip_*")
         if path.is_file() and path.stat().st_size > 0
@@ -40,7 +47,7 @@ def prepare(folder, url, filename_pattern):
             archive = staging / archive_name
             print(f"Downloading {archive_name}", flush=True)
             request = Request(url, headers={"User-Agent": "NanoTrackV3 dataset setup"})
-            with urlopen(request, timeout=60) as response, archive.open("wb") as output:
+            with urlopen(request, timeout=dev.PURDUE_DOWNLOAD_TIMEOUT) as response, archive.open("wb") as output:
                 shutil.copyfileobj(response, output)
 
         print(f"Preparing {len(missing)} missing files from {archive_name}", flush=True)

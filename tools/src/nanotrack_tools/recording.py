@@ -7,15 +7,17 @@ from uuid import uuid4
 
 import cv2
 
+from nanotrack import parameters as params
+
 
 class Recorder:
     def __init__(self, directory, frame_shape, fps, source):
         self.size = (frame_shape[1], frame_shape[0])
-        self.fps = fps if math.isfinite(fps) and fps > 0 else 30.0
-        self.folder = Path(directory) / (datetime.now().strftime("%Y%m%d_%H%M%S") + "_" + uuid4().hex[:8])
+        self.fps = fps if math.isfinite(fps) and fps > 0 else params.RECORD_FALLBACK_FPS
+        self.folder = Path(directory) / (datetime.now().strftime(params.RECORD_TIMESTAMP_FORMAT) + "_" + uuid4().hex[:params.RECORD_SUFFIX_LENGTH])
         self.folder.mkdir(parents=True, exist_ok=False)
         self.writer = cv2.VideoWriter(str(self.folder / "video.avi"),
-                                      cv2.VideoWriter_fourcc(*"MJPG"), self.fps, self.size)
+                                      cv2.VideoWriter_fourcc(*params.VIDEO_CODEC), self.fps, self.size)
         self.log = None
         self.frames = 0
         try:
@@ -34,7 +36,7 @@ class Recorder:
         print(f"Recording: {self.folder.resolve()}")
 
     def write(self, image, *, source_frame, captured_utc, elapsed_s, source_ms, predictions, tracking_ms,
-              auto_template=False, template_fc_hz=0.0, template_dt_s=None):
+              auto_template=params.AUTO_UPDATE_TEMPLATE, template_fc_hz=params.TEMPLATE_FC_HZ, template_dt_s=None):
         if (image.shape[1], image.shape[0]) != self.size:
             raise RuntimeError("Frame size changed during recording; stop and start a new recording")
         record = {"recording_frame": self.frames, "source_frame": source_frame,
@@ -49,7 +51,7 @@ class Recorder:
         self.writer.write(image)
         self.log.write(line + "\n")
         self.frames += 1
-        if self.frames % 30 == 0:
+        if self.frames % params.RECORD_LOG_FLUSH_FRAMES == 0:
             self.log.flush()
 
     def close(self):

@@ -9,23 +9,27 @@ import onnx
 import onnxruntime as ort
 from onnxsim import simplify
 
-COMMIT = "248663fde6bf7c40190cf10ee396d5662919ecd3"
-BASE = f"https://raw.githubusercontent.com/HonglinChu/SiamTrackers/{COMMIT}/NanoTrack/models/nanotrackv3"
+from nanotrack import parameters as params
+
+if __package__:
+    from . import dev_parameters as dev
+else:
+    import dev_parameters as dev
 
 
 def main():
     root = Path(__file__).resolve().parents[1] / "src" / "nanotrack" / "models"
     root.mkdir(exist_ok=True)
-    manifest = {"upstream_commit": COMMIT, "models": {}}
+    manifest = {"upstream_commit": dev.UPSTREAM_MODEL_COMMIT, "models": {}}
     options = ort.SessionOptions()
-    options.intra_op_num_threads = 1
-    rng = np.random.default_rng(42)
+    options.intra_op_num_threads = params.ORT_THREADS
+    rng = np.random.default_rng(dev.MODEL_PREPARATION_SEED)
     for kind in ("backbone", "head"):
         name = f"nanotrack_{kind}"
         raw = root.parents[2] / "models" / f"{name}.onnx"
         if not raw.exists():
             raw.parent.mkdir(exist_ok=True)
-            urllib.request.urlretrieve(f"{BASE}/{name}.onnx", raw)
+            urllib.request.urlretrieve(f"{dev.UPSTREAM_MODEL_URL}/{name}.onnx", raw)
         model = onnx.load(raw)
         if kind == "backbone":
             # Fully convolutional graph: only spatial interface metadata changes.
@@ -34,23 +38,24 @@ def main():
                 for dim, label in zip(value.type.tensor_type.shape.dim[2:], labels):
                     dim.dim_param = label
         baseline = ort.InferenceSession(model.SerializeToString(), options,
-                                        providers=["CPUExecutionProvider"])
+                                        providers=[params.CPU_PROVIDER])
         result, checked = simplify(model)
         if not checked:
             raise RuntimeError("ONNX simplifier validation failed")
         onnx.checker.check_model(result)
         prepared = ort.InferenceSession(result.SerializeToString(), options,
-                                        providers=["CPUExecutionProvider"])
-        shapes = [[(1, 3, s, s)] for s in (127, 255)] if kind == "backbone" else [[(1, 96, 8, 8), (1, 96, 16, 16)]]
+                                        providers=[params.CPU_PROVIDER])
+        shapes = ([(params.TEMPLATE_INPUT_SHAPE,), (params.SEARCH_INPUT_SHAPE,)]
+                  if kind == "backbone" else [(params.TEMPLATE_FEATURE_SHAPE, params.SEARCH_FEATURE_SHAPE)])
         for case in shapes:
             feeds = {v.name: rng.uniform(0, 255 if kind == "backbone" else 1, shape).astype(np.float32)
                      for v, shape in zip(baseline.get_inputs(), case)}
             for a, b in zip(baseline.run(None, feeds), prepared.run(None, feeds)):
-                np.testing.assert_allclose(a, b, rtol=1e-4, atol=1e-4)
+                np.testing.assert_allclose(a, b, rtol=dev.MODEL_VALIDATION_RTOL, atol=dev.MODEL_VALIDATION_ATOL)
         destination = root / f"{name}_sim.onnx"
         onnx.save(result, destination)
         manifest["models"][destination.name] = {
-            "source": f"{BASE}/{name}.onnx",
+            "source": f"{dev.UPSTREAM_MODEL_URL}/{name}.onnx",
             "source_sha256": hashlib.sha256(raw.read_bytes()).hexdigest(),
             "prepared_sha256": hashlib.sha256(destination.read_bytes()).hexdigest(),
             "change": "dynamic spatial metadata + simplification" if kind == "backbone" else "simplification",

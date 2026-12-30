@@ -4,18 +4,17 @@ Algorithm/config source is pinned in models/provenance.json. No TrackerNano API.
 """
 from time import perf_counter
 from copy import copy
-from pathlib import Path
 import weakref
 
 import cv2
 import numpy as np
 import onnxruntime as ort
 
+from . import parameters as params
+from .parameters import MODELS  # Kept available through nanotrack.tracker.
 from .stabilizer import Stabilizer, project_center
 
 _ESTIMATE_MOTION = object()
-
-MODELS = Path(__file__).resolve().parent / "models"
 
 
 class _GraphPool:
@@ -37,38 +36,40 @@ class _GraphPool:
 
 
 class NanoTrackORT:
-    TEMPLATE_SIZE = 127
-    SEARCH_SIZE = 255
-    SCORE_SIZE = 15
-    STRIDE = 16
-    CONTEXT = 0.5
-    PENALTY_K = 0.138
-    WINDOW_INFLUENCE = 0.455
-    LR = 0.348
+    TEMPLATE_SIZE = params.TEMPLATE_SIZE
+    SEARCH_SIZE = params.SEARCH_SIZE
+    SCORE_SIZE = params.SCORE_SIZE
+    STRIDE = params.STRIDE
+    CONTEXT = params.CONTEXT
+    PENALTY_K = params.PENALTY_K
+    WINDOW_INFLUENCE = params.WINDOW_INFLUENCE
+    LR = params.LR
 
-    def __init__(self, backbone_path=MODELS / "nanotrack_backbone_sim.onnx",
-                 head_path=MODELS / "nanotrack_head_sim.onnx", *, providers=None,
-                 threads=1, confidence_threshold=0.0, debug=False,
-                 auto_update_template=False, template_fc_hz=0.0, cuda_graphs=False, stabilize=True):
+    def __init__(self, backbone_path=params.BACKBONE_PATH,
+                 head_path=params.HEAD_PATH, *, providers=None,
+                 threads=params.ORT_THREADS, confidence_threshold=params.CONFIDENCE_THRESHOLD,
+                 debug=params.DEBUG,
+                 auto_update_template=params.AUTO_UPDATE_TEMPLATE, template_fc_hz=params.TEMPLATE_FC_HZ,
+                 cuda_graphs=params.CUDA_GRAPHS, stabilize=params.STABILIZE):
         if threads < 0 or not 0 <= confidence_threshold <= 1:
             raise ValueError("threads must be >= 0; confidence_threshold must be in [0, 1]")
-        providers = ["CPUExecutionProvider"] if providers is None else list(providers)
+        providers = [params.CPU_PROVIDER] if providers is None else list(providers)
         self.cuda_graphs = bool(cuda_graphs)
         if self.cuda_graphs:
             primary = providers[0] if providers else None
-            if (primary if isinstance(primary, str) else primary[0] if primary else None) != 'CUDAExecutionProvider':
+            if (primary if isinstance(primary, str) else primary[0] if primary else None) != params.CUDA_PROVIDER:
                 raise ValueError('cuda_graphs requires CUDAExecutionProvider first')
             provider_options = {} if isinstance(primary, str) else dict(primary[1])
             provider_options['enable_cuda_graph'] = '1'
-            providers[0] = ('CUDAExecutionProvider', provider_options)
+            providers[0] = (params.CUDA_PROVIDER, provider_options)
         elif any(not isinstance(p, str) and str(p[1].get('enable_cuda_graph', '0')) == '1' for p in providers):
             raise ValueError('Use cuda_graphs=True to enable graph-safe buffer management')
         requested = set(p if isinstance(p, str) else p[0] for p in providers)
         unavailable = requested - set(ort.get_available_providers())
         if unavailable or not providers:
-            hint = " Select the GPU runtime with uv sync --no-group cpu --group gpu." if 'CUDAExecutionProvider' in unavailable else ''
+            hint = " Select the GPU runtime with uv sync --no-group cpu --group gpu." if params.CUDA_PROVIDER in unavailable else ''
             raise ValueError(f"Unavailable providers: {unavailable}; available: {ort.get_available_providers()}.{hint}")
-        if 'CUDAExecutionProvider' in requested and hasattr(ort, 'preload_dlls'):
+        if params.CUDA_PROVIDER in requested and hasattr(ort, 'preload_dlls'):
             # Load CUDA/cuDNN DLLs shipped by the NVIDIA pip packages on Windows.
             ort.preload_dlls()
         options = ort.SessionOptions()
@@ -79,7 +80,7 @@ class NanoTrackORT:
         for name, session in (("Backbone", self.backbone), ("Head", self.head)):
             active = session.get_providers()
             print(f"{name} execution providers: {active}")
-            if 'CUDAExecutionProvider' in requested and 'CUDAExecutionProvider' not in active:
+            if params.CUDA_PROVIDER in requested and params.CUDA_PROVIDER not in active:
                 raise RuntimeError(f"{name}: CUDA failed to initialize; refusing silent CPU fallback. "
                                    "Check the CUDA/cuDNN DLL error above and the GPU setup in README.md.")
         self.feature_device, self.device_id = self._select_feature_device(self.backbone, self.head)
@@ -164,7 +165,7 @@ class NanoTrackORT:
         devices = []
         for session in (backbone, head):
             primary = session.get_providers()[0]
-            if primary in ('CUDAExecutionProvider', 'TensorrtExecutionProvider'):
+            if primary in (params.CUDA_PROVIDER, params.TENSORRT_PROVIDER):
                 options = session.get_provider_options().get(primary, {})
                 devices.append(('cuda', int(options.get('device_id', 0))))
             else:
@@ -190,7 +191,9 @@ class NanoTrackORT:
         def matches(value, shape):
             return value.type == "tensor(float)" and len(value.shape) == len(shape) and all(
                 expected is None or actual == expected for actual, expected in zip(value.shape, shape))
-        if len(bi) != 1 or len(bo) != 1 or not matches(bi[0], [1, 3, None, None]) or not matches(bo[0], [1, 96, None, None]):
+        if (len(bi) != 1 or len(bo) != 1
+                or not matches(bi[0], [1, params.IMAGE_CHANNELS, None, None])
+                or not matches(bo[0], [1, params.FEATURE_CHANNELS, None, None])):
             raise ValueError("Expected V3 float32 NCHW backbone with 96 output channels")
         if any(isinstance(d, int) for d in bi[0].shape[2:]):
             raise ValueError("Backbone must accept BOTH 127 and 255 spatial sizes. Run prepare_models.py.")
@@ -201,35 +204,37 @@ class NanoTrackORT:
             if len(found) != 1:
                 raise ValueError(f"Missing/ambiguous V3 tensor {shape}")
             return found[0]
-        self.z_name = resolve(hi, [1, 96, 8, 8])
-        self.x_name = resolve(hi, [1, 96, 16, 16])
-        self.cls_name = resolve(ho, [1, 2, 15, 15])
-        self.loc_name = resolve(ho, [1, 4, 15, 15])
+        self.z_name = resolve(hi, params.TEMPLATE_FEATURE_SHAPE)
+        self.x_name = resolve(hi, params.SEARCH_FEATURE_SHAPE)
+        self.cls_name = resolve(ho, params.CLASSIFICATION_SHAPE)
+        self.loc_name = resolve(ho, params.REGRESSION_SHAPE)
         self.input_name, self.output_name = bi[0].name, bo[0].name
         features = []
-        for side, expected in ((127, 8), (255, 16)):
-            result = self._features(np.zeros((1, 3, side, side), np.float32))
+        for side, expected in ((params.TEMPLATE_SIZE, params.TEMPLATE_FEATURE_SIZE),
+                               (params.SEARCH_SIZE, params.SEARCH_FEATURE_SIZE)):
+            result = self._features(np.zeros((1, params.IMAGE_CHANNELS, side, side), np.float32))
             # A one-time startup readback validates actual tensors; updates never
             # copy backbone features to the host on the device-resident path.
             observed = result.numpy() if isinstance(result, ort.OrtValue) else result
-            if observed.shape != (1, 96, expected, expected) or not np.isfinite(observed).all():
+            if observed.shape != (1, params.FEATURE_CHANNELS, expected, expected) or not np.isfinite(observed).all():
                 raise ValueError(f"Invalid runtime backbone output for {side}: {observed.shape}")
             features.append(result)
         cls, loc = self._run_head(*features)
-        if cls.shape != (1, 2, 15, 15) or loc.shape != (1, 4, 15, 15) or not np.isfinite(cls).all() or not np.isfinite(loc).all() or np.any(loc <= 0):
+        if (cls.shape != params.CLASSIFICATION_SHAPE or loc.shape != params.REGRESSION_SHAPE
+                or not np.isfinite(cls).all() or not np.isfinite(loc).all() or np.any(loc <= 0)):
             raise ValueError("Head runtime outputs do not match V3 logits and positive LTRB distances")
 
     def _features(self, tensor):
         if self.feature_device == 'cpu':
             return self.backbone.run([self.output_name], {self.input_name: tensor})[0]
         shape = tuple(tensor.shape)
-        if shape not in ((1,3,127,127), (1,3,255,255)):
+        if shape not in (params.TEMPLATE_INPUT_SHAPE, params.SEARCH_INPUT_SHAPE):
             raise ValueError(f"Unsupported V3 backbone input shape: {shape}")
         session = self.template_backbone if shape[-1] == self.TEMPLATE_SIZE else self.backbone
         if shape not in self._backbone_buffers:
-            side = 8 if shape[-1] == 127 else 16
+            side = params.TEMPLATE_FEATURE_SIZE if shape[-1] == params.TEMPLATE_SIZE else params.SEARCH_FEATURE_SIZE
             device_input = ort.OrtValue.ortvalue_from_shape_and_type(shape, np.float32, self.feature_device, self.device_id)
-            features = ort.OrtValue.ortvalue_from_shape_and_type((1,96,side,side), np.float32, self.feature_device, self.device_id)
+            features = ort.OrtValue.ortvalue_from_shape_and_type((1, params.FEATURE_CHANNELS, side, side), np.float32, self.feature_device, self.device_id)
             binding = session.io_binding()
             binding.bind_ortvalue_input(self.input_name, device_input)
             binding.bind_ortvalue_output(self.output_name, features)
@@ -251,7 +256,7 @@ class NanoTrackORT:
         if self._head_buffers is None:
             binding = self.head.io_binding()
             # Only final small logits/distances are needed on CPU for postprocessing.
-            arrays = [np.empty((1,2,15,15), np.float32), np.empty((1,4,15,15), np.float32)]
+            arrays = [np.empty(params.CLASSIFICATION_SHAPE, np.float32), np.empty(params.REGRESSION_SHAPE, np.float32)]
             host_values = ([ort.OrtValue.ortvalue_from_shape_and_type(a.shape, np.float32, 'cuda', self.device_id)
                             for a in arrays] if self.cuda_graphs else
                            [ort.OrtValue.ortvalue_from_numpy(a) for a in arrays])
@@ -265,7 +270,7 @@ class NanoTrackORT:
         binding.bind_ortvalue_input(self.x_name, search)
         binding.synchronize_inputs()
         if self.cuda_graphs:
-            expected = (self._backbone_buffers[(1,3,127,127)][1], self._backbone_buffers[(1,3,255,255)][1])
+            expected = (self._backbone_buffers[params.TEMPLATE_INPUT_SHAPE][1], self._backbone_buffers[params.SEARCH_INPUT_SHAPE][1])
             if (template.data_ptr(), search.data_ptr()) != tuple(v.data_ptr() for v in expected):
                 raise ValueError('CUDA Graph head inputs must use this target\'s fixed feature buffers')
             self.head.run_with_iobinding(binding, self._graph_slot['options'])
@@ -279,7 +284,7 @@ class NanoTrackORT:
 
     @staticmethod
     def _validate_frame(frame):
-        if not isinstance(frame, np.ndarray) or frame.dtype != np.uint8 or frame.ndim != 3 or frame.shape[2] != 3 or min(frame.shape[:2]) < 10:
+        if not isinstance(frame, np.ndarray) or frame.dtype != np.uint8 or frame.ndim != 3 or frame.shape[2] != params.IMAGE_CHANNELS or min(frame.shape[:2]) < params.MIN_FRAME_SIDE:
             raise ValueError("frame must be a uint8 BGR image at least 10x10")
 
     @staticmethod
@@ -421,7 +426,7 @@ class NanoTrackORT:
             return np.maximum(r, 1. / r)
 
         def sz(w, h):
-            pad = (w+h) * 0.5
+            pad = (w+h) * params.PENALTY_CONTEXT
             return np.sqrt((w+pad) * (h+pad))
 
         scale_penalty = change(sz(boxes[2], boxes[3]) / sz(*(self.size * scale)))
@@ -436,7 +441,7 @@ class NanoTrackORT:
         self.geometry_frame = frame_no
         # Faithful upstream clipping: center and size, NOT four corners.
         self.center_pos = np.clip(center, 0, boundary)
-        self.size = np.maximum(10, np.minimum(size, boundary))
+        self.size = np.maximum(params.MIN_TARGET_SIDE, np.minimum(size, boundary))
         self.confidence = float(scores[best])
         if self.auto_update_template:
             # Use this frame's predicted location for the NEXT frame's search.

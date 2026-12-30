@@ -4,12 +4,14 @@ import argparse
 
 import cv2
 
+from nanotrack import parameters as params
+
 from .main import main as track
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--no-stabilize", action="store_true")
+    parser.add_argument("--no-stabilize", action="store_true", default=not params.STABILIZE)
     args = parser.parse_args()
     import tkinter as tk
     from tkinter import filedialog

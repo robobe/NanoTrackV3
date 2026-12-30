@@ -8,8 +8,10 @@ from time import perf_counter, sleep
 import cv2
 import numpy as np
 
+from nanotrack import parameters as params
+
 from nanotrack.stabilizer import Stabilizer
-from nanotrack.tracker import MODELS, NanoTrackORT
+from nanotrack.tracker import NanoTrackORT
 from .recording import Recorder
 from .video_reader import VideoReader
 
@@ -57,30 +59,30 @@ class LiveROI:
     def draw(self, image, label="Add target"):
         if self.active:
             cv2.putText(image, f"{label}: drag and release | Esc cancels", (12, 55),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, params.STATUS_COLOR, 2)
             if self.anchor is not None:
                 cv2.rectangle(image, self.anchor, self.cursor, (0, 255, 255), 2)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--no-stabilize", action="store_true", help="disable camera-motion compensation")
-    parser.add_argument("--source", default="0", help="camera index or video path")
-    parser.add_argument("--backbone", default=str(MODELS / "nanotrack_backbone_sim.onnx"))
-    parser.add_argument("--head", default=str(MODELS / "nanotrack_head_sim.onnx"))
-    parser.add_argument("--providers", nargs="+", default=["CPUExecutionProvider"])
-    parser.add_argument("--cuda-graphs", action="store_true", help="GPU graph replay; requires CUDA first")
-    parser.add_argument("--threads", type=int, default=1, help="ORT threads; 0 = runtime default")
-    parser.add_argument("--prefetch", type=int, default=2, help="file decode queue; 0 disables; cameras stay live")
-    parser.add_argument("--debug", action="store_true")
-    parser.add_argument("--auto-template", action="store_true", help="replace every target template after each prediction")
-    parser.add_argument("--template-fc", type=float, default=2.0, help="template temporal low-pass cutoff in Hz; 0 bypasses (default 2)")
+    parser.add_argument("--no-stabilize", action="store_true", default=not params.STABILIZE, help="disable camera-motion compensation")
+    parser.add_argument("--source", default=params.DEFAULT_SOURCE, help="camera index or video path")
+    parser.add_argument("--backbone", default=str(params.BACKBONE_PATH))
+    parser.add_argument("--head", default=str(params.HEAD_PATH))
+    parser.add_argument("--providers", nargs="+", default=[params.CPU_PROVIDER])
+    parser.add_argument("--cuda-graphs", action="store_true", default=params.CUDA_GRAPHS, help="GPU graph replay; requires CUDA first")
+    parser.add_argument("--threads", type=int, default=params.ORT_THREADS, help="ORT threads; 0 = runtime default")
+    parser.add_argument("--prefetch", type=int, default=params.PREFETCH_FRAMES, help="file decode queue; 0 disables; cameras stay live")
+    parser.add_argument("--debug", action="store_true", default=params.DEBUG)
+    parser.add_argument("--auto-template", action="store_true", default=params.AUTO_UPDATE_TEMPLATE, help="replace every target template after each prediction")
+    parser.add_argument("--template-fc", type=float, default=params.CLI_TEMPLATE_FC_HZ, help="template temporal low-pass cutoff in Hz; 0 bypasses (default 2)")
     parser.add_argument("--bbox", nargs=4, type=float, action="append", metavar=("X", "Y", "W", "H"), help="initial ROI; repeat for multiple targets")
-    parser.add_argument("--headless", action="store_true", help="benchmark without windows; requires --bbox")
-    parser.add_argument("--max-frames", type=int, default=0)
-    parser.add_argument("--trail-length", type=int, default=60, help="center positions per target; 0 disables trails")
-    parser.add_argument("--record", action="store_true", help="start recording immediately (also works headless)")
-    parser.add_argument("--record-dir", default="recordings", help="parent directory for recording sessions")
+    parser.add_argument("--headless", action="store_true", default=params.HEADLESS, help="benchmark without windows; requires --bbox")
+    parser.add_argument("--max-frames", type=int, default=params.MAX_FRAMES)
+    parser.add_argument("--trail-length", type=int, default=params.TRAIL_LENGTH, help="center positions per target; 0 disables trails")
+    parser.add_argument("--record", action="store_true", default=params.RECORD_ENABLED, help="start recording immediately (also works headless)")
+    parser.add_argument("--record-dir", default=params.RECORD_DIR, help="parent directory for recording sessions")
     parser.add_argument("--record-fps", type=float, help="video playback FPS; defaults to source FPS or 30")
     args = parser.parse_args(argv)
     if args.prefetch < 0:
@@ -115,7 +117,6 @@ def main(argv=None):
     selected = None
     next_id = 1
     replace_id = None
-    colors = ((0, 255, 0), (255, 180, 0), (0, 140, 255), (255, 0, 255), (0, 255, 255), (255, 160, 160))
 
     def add(frame, roi):
         nonlocal next_id, selected
@@ -189,7 +190,7 @@ def main(argv=None):
                 status = f"{len(targets)} targets | selected {selected or '-'} | {fps:.1f} FPS | {frame_tracking_ms:.1f} ms"
                 for identity, (success, bbox, confidence) in predictions.items():
                     x, y, w, h = bbox
-                    color = colors[(identity-1) % len(colors)] if success else (0, 0, 255)
+                    color = params.LIVE_COLORS[(identity-1) % len(params.LIVE_COLORS)] if success else params.FAILURE_COLOR
                     if show_trails and len(trails[identity]) > 1:
                         cv2.polylines(display, [np.asarray(trails[identity], dtype=np.int32)],
                                       False, color, 2, cv2.LINE_AA)
@@ -205,17 +206,17 @@ def main(argv=None):
                                   (label_x + text_width + 2 * padding,
                                    label_y + text_height + baseline + 2 * padding), (0, 0, 0), cv2.FILLED)
                     cv2.putText(display, label, (label_x + padding, label_y + text_height + padding),
-                                font, scale, (0, 255, 0), thickness, cv2.LINE_AA)
+                                font, scale, params.STATUS_COLOR, thickness, cv2.LINE_AA)
                 cv2.putText(display, status,
-                            (12, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
+                            (12, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.6, params.STATUS_COLOR, 2)
                 filter_label = f"{template_fc:g} Hz" if template_fc else "bypass"
                 cv2.putText(display, f"Auto-template: {'ON' if auto_template else 'OFF'} [u] | Fc: {filter_label} [ / ]",
                             (12, display.shape[0]-12), cv2.FONT_HERSHEY_SIMPLEX, .6,
-                            (0, 165, 255) if auto_template else (220, 220, 220), 2)
+                            params.TEMPLATE_ENABLED_COLOR if auto_template else params.INACTIVE_STATUS_COLOR, 2)
                 selection.draw(display, f"Replace ID {replace_id}" if replace_id is not None else "Add target")
                 if recorder is not None:
                     cv2.putText(display, "REC", (max(0, display.shape[1]-65), 55),
-                                cv2.FONT_HERSHEY_SIMPLEX, .7, (0, 0, 255), 2)
+                                cv2.FONT_HERSHEY_SIMPLEX, .7, params.FAILURE_COLOR, 2)
                     source_ms = capture.get(cv2.CAP_PROP_POS_MSEC) if isinstance(source, str) else None
                     if source_ms is not None and not math.isfinite(source_ms):
                         source_ms = None
@@ -243,7 +244,7 @@ def main(argv=None):
                     auto_template = not auto_template
                     print(f"Auto-template: {'ON' if auto_template else 'OFF'} (all targets)")
                 elif key in (ord("["), ord("]")):
-                    template_fc = max(0.0, round(template_fc + (-0.5 if key == ord("[") else 0.5), 3))
+                    template_fc = max(0.0, round(template_fc + (-params.TEMPLATE_FC_STEP_HZ if key == ord("[") else params.TEMPLATE_FC_STEP_HZ), 3))
                     print(f"Template Fc: {template_fc:g} Hz (0 = bypass)")
                 elif key == ord("v"):
                     if recorder is None:
@@ -302,7 +303,7 @@ def main(argv=None):
             elapsed = perf_counter() - start
             total_loop += elapsed
             instantaneous = 1 / max(elapsed, 1e-9)
-            fps = instantaneous if fps == 0 else 0.9*fps + 0.1*instantaneous
+            fps = instantaneous if fps == 0 else (1 - params.FPS_UPDATE_WEIGHT) * fps + params.FPS_UPDATE_WEIGHT * instantaneous
             if finished or not ok:
                 break
         if tracked:

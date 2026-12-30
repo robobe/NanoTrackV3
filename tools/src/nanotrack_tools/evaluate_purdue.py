@@ -11,12 +11,13 @@ from time import perf_counter
 import cv2
 import numpy as np
 
+from nanotrack import parameters as params
+
 from nanotrack.stabilizer import Stabilizer
 from nanotrack.tracker import NanoTrackORT
 from .video_reader import VideoReader
 
 ROOT = Path.cwd()
-COLORS = [(0, 255, 0), (255, 100, 255), (0, 170, 255), (255, 160, 80)]
 
 
 def load_annotations(path):
@@ -92,8 +93,9 @@ def box_metrics(predicted, truth):
 
 class SequenceTracker:
     """Keep failed predictions for scoring/display even when resetting state."""
-    def __init__(self, engine, *, gt_reset=False, reset_iou=0.1, reset_error_px=None, reset_patience=3,
-                 annotated_only=False, stabilizer=None):
+    def __init__(self, engine, *, gt_reset=params.EVALUATION_GT_RESET, reset_iou=params.EVALUATION_RESET_IOU, reset_error_px=params.EVALUATION_RESET_ERROR_PX,
+                 reset_patience=params.EVALUATION_RESET_PATIENCE,
+                 annotated_only=params.EVALUATION_ANNOTATED_ONLY, stabilizer=None):
         if not math.isfinite(reset_iou) or not 0 <= reset_iou <= 1:
             raise ValueError('reset_iou must be in [0, 1]')
         if reset_error_px is not None and (not math.isfinite(reset_error_px) or reset_error_px <= 0):
@@ -179,7 +181,7 @@ def summarize(rows):
         return dict(samples=0, mean_iou=None, fraction_iou_ge_0_5=None, mean_center_error_px=None)
     values = np.asarray(rows)
     return dict(samples=len(rows), mean_iou=float(values[:, 0].mean()),
-                fraction_iou_ge_0_5=float((values[:, 0] >= .5).mean()),
+                fraction_iou_ge_0_5=float((values[:, 0] >= params.EVALUATION_SUCCESS_IOU).mean()),
                 mean_center_error_px=float(values[:, 1].mean()))
 
 
@@ -192,7 +194,7 @@ def run_clip(clip, video, annotation, engine, args, output):
     cap = VideoReader(video, prefetch=args.prefetch)
     writer = log = None
     window = "Purdue | Space pause | n next | g ground truth | q quit"
-    trails = defaultdict(lambda: deque(maxlen=60))
+    trails = defaultdict(lambda: deque(maxlen=params.TRAIL_LENGTH))
     metrics = defaultdict(list)
     count, tracking_seconds = 0, 0.0
     status, quit_all = "complete", False
@@ -244,7 +246,7 @@ def run_clip(clip, video, annotation, engine, args, output):
             if not args.headless or args.save_video:
                 display = frame.copy()
                 for identity, (success, box, confidence) in predictions.items():
-                    color = (0,0,255) if identity in sequence.frame_resets else COLORS[(identity-1) % len(COLORS)]
+                    color = params.FAILURE_COLOR if identity in sequence.frame_resets else params.EVALUATION_COLORS[(identity-1) % len(params.EVALUATION_COLORS)]
                     points = np.array(trails[identity], np.int32)
                     if len(points) > 1:
                         cv2.polylines(display, [points], False, color, 1, cv2.LINE_AA)
@@ -256,19 +258,20 @@ def run_clip(clip, video, annotation, engine, args, output):
                     cv2.putText(display, label, (max(0,round(x)), max(20,round(y)-7)), 0, .6, color, 2)
                 if show_gt:
                     for identity, (x,y,w,h) in truth.items():
-                        cv2.rectangle(display, (round(x),round(y)), (round(x+w),round(y+h)), (255,255,0), 1)
+                        cv2.rectangle(display, (round(x),round(y)), (round(x+w),round(y+h)), params.EVALUATION_TRUTH_COLOR, 1)
                 if truth and not args.no_zoom:
                     identity = min(truth)
                     x,y,w,h = truth[identity]
                     # GT centers the visualization ONLY, never the inference crop.
-                    side = min(120, frame.shape[0], frame.shape[1])
+                    side = min(params.EVALUATION_ZOOM_SOURCE, frame.shape[0], frame.shape[1])
                     zx = max(0, min(frame.shape[1]-side, round(x+w/2-side/2)))
                     zy = max(0, min(frame.shape[0]-side, round(y+h/2-side/2)))
-                    zoom = cv2.resize(display[zy:zy+side,zx:zx+side], (360,360), interpolation=cv2.INTER_NEAREST)
-                    if display.shape[0] > 440 and display.shape[1] > 400:
-                        display[-370:-10,-370:-10] = zoom
-                        cv2.putText(display, f"GT-centered zoom: ID {identity}", (display.shape[1]-370,display.shape[0]-382),
-                                    0, .65, (255,255,0), 2)
+                    zoom = cv2.resize(display[zy:zy+side,zx:zx+side], (params.EVALUATION_ZOOM_SIZE, params.EVALUATION_ZOOM_SIZE), interpolation=cv2.INTER_NEAREST)
+                    zoom_offset = params.EVALUATION_ZOOM_SIZE + 10
+                    if display.shape[0] > zoom_offset + 70 and display.shape[1] > zoom_offset + 30:
+                        display[-zoom_offset:-10, -zoom_offset:-10] = zoom
+                        cv2.putText(display, f"GT-centered zoom: ID {identity}", (display.shape[1]-zoom_offset,display.shape[0]-zoom_offset-12),
+                                    0, .65, params.EVALUATION_TRUTH_COLOR, 2)
                 text = f"Clip {clip} | frame {count}/{expected} | {len(predictions)} targets | {tracking_ms:.1f} ms | GT cyan"
                 cv2.rectangle(display, (0,0), (min(display.shape[1], 1350),75), (0,0,0), -1)
                 cv2.putText(display, text, (12,28), 0, .75, (255,255,255), 2)
@@ -283,11 +286,11 @@ def run_clip(clip, video, annotation, engine, args, output):
                 if count <= reset_notice_until and reset_notice:
                     mode += ' | ' + reset_notice
                 cv2.rectangle(display,(0,76),(min(display.shape[1],1500),110),(0,0,0),-1)
-                cv2.putText(display,mode,(12,101),0,.65,(0,165,255) if args.gt_reset else (220,220,220),2)
+                cv2.putText(display,mode,(12,101),0,.65,params.TEMPLATE_ENABLED_COLOR if args.gt_reset else params.INACTIVE_STATUS_COLOR,2)
                 if args.save_video:
                     if writer is None:
                         writer = cv2.VideoWriter(str(output / f"Clip_{clip}_tracked.avi"),
-                                                 cv2.VideoWriter_fourcc(*"MJPG"), fps, (frame.shape[1],frame.shape[0]))
+                                                 cv2.VideoWriter_fourcc(*params.VIDEO_CODEC), fps, (frame.shape[1],frame.shape[0]))
                         if not writer.isOpened():
                             raise RuntimeError("Cannot open annotated video writer")
                     writer.write(display)
@@ -300,7 +303,7 @@ def run_clip(clip, video, annotation, engine, args, output):
                     while key == 32:
                         # Bounded event pumping keeps close/q/n working while paused.
                         while True:
-                            key = cv2.waitKey(30) & 255
+                            key = cv2.waitKey(params.EVALUATION_PAUSE_POLL_MS) & 255
                             if key in (32, ord('q'), ord('n')) or cv2.getWindowProperty(window, cv2.WND_PROP_VISIBLE) < 1:
                                 break
                         if key == 32:
@@ -342,29 +345,29 @@ def run_clip(clip, video, annotation, engine, args, output):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--no-stabilize", action="store_true", help="disable camera-motion compensation")
-    parser.add_argument('--videos', type=Path, default=ROOT/'Videos')
-    parser.add_argument('--annotations', type=Path, default=ROOT/'Video_Annotation-v2')
-    parser.add_argument('--clips', '--video', default='all', help='clip number, comma list, range, or all (default)')
-    parser.add_argument('--headless', action='store_true')
-    parser.add_argument('--fast', action='store_true', help='unpaced display; headless is always unpaced')
-    parser.add_argument('--display-width', type=int, default=1280)
-    parser.add_argument('--no-zoom', action='store_true', help='hide the visualization-only ground-truth-centered inset')
-    parser.add_argument('--max-frames', type=int, default=0, help='per-clip limit for smoke tests')
-    parser.add_argument('--auto-template', action='store_true')
-    parser.add_argument('--template-fc', type=float, default=2.0)
-    parser.add_argument('--gt-reset', action='store_true', help='enable ground-truth-assisted failure recovery')
-    parser.add_argument('--reset-iou', type=float, default=0.1, help='failure if IoU is below this (0 disables IoU trigger)')
-    parser.add_argument('--reset-error-px', type=float, help='also fail if center error exceeds this many original-image pixels')
-    parser.add_argument('--reset-patience', type=int, default=3, help='consecutive bad annotated frames before reset (default 3)')
-    parser.add_argument('--threads', type=int, default=1)
-    parser.add_argument('--cuda-graphs', action='store_true', help='capture/replay GPU inference; requires CUDA first')
-    parser.add_argument('--prefetch', type=int, default=2, help='bounded file decode queue; 0 disables (default 2)')
-    parser.add_argument('--annotated-only', action='store_true', help='GT-assisted scheduling: skip unannotated IDs; resume existing state on reappearance')
-    parser.add_argument('--providers', nargs='+', default=['CPUExecutionProvider'])
-    parser.add_argument('--save-video', action='store_true')
-    parser.add_argument('--save-tracks', action='store_true')
-    parser.add_argument('--output', type=Path, default=ROOT/'evaluation_output'/datetime.now().strftime('%Y%m%d_%H%M%S_%f'))
+    parser.add_argument("--no-stabilize", action="store_true", default=not params.STABILIZE, help="disable camera-motion compensation")
+    parser.add_argument('--videos', type=Path, default=ROOT / params.EVALUATION_VIDEOS_DIR)
+    parser.add_argument('--annotations', type=Path, default=ROOT / params.EVALUATION_ANNOTATIONS_DIR)
+    parser.add_argument('--clips', '--video', default=params.EVALUATION_CLIPS, help='clip number, comma list, range, or all (default)')
+    parser.add_argument('--headless', action='store_true', default=params.HEADLESS)
+    parser.add_argument('--fast', action='store_true', default=params.EVALUATION_FAST, help='unpaced display; headless is always unpaced')
+    parser.add_argument('--display-width', type=int, default=params.DISPLAY_WIDTH)
+    parser.add_argument('--no-zoom', action='store_true', default=not params.EVALUATION_ZOOM, help='hide the visualization-only ground-truth-centered inset')
+    parser.add_argument('--max-frames', type=int, default=params.MAX_FRAMES, help='per-clip limit for smoke tests')
+    parser.add_argument('--auto-template', action='store_true', default=params.AUTO_UPDATE_TEMPLATE)
+    parser.add_argument('--template-fc', type=float, default=params.CLI_TEMPLATE_FC_HZ)
+    parser.add_argument('--gt-reset', action='store_true', default=params.EVALUATION_GT_RESET, help='enable ground-truth-assisted failure recovery')
+    parser.add_argument('--reset-iou', type=float, default=params.EVALUATION_RESET_IOU, help='failure if IoU is below this (0 disables IoU trigger)')
+    parser.add_argument('--reset-error-px', type=float, default=params.EVALUATION_RESET_ERROR_PX, help='also fail if center error exceeds this many original-image pixels')
+    parser.add_argument('--reset-patience', type=int, default=params.EVALUATION_RESET_PATIENCE, help='consecutive bad annotated frames before reset (default 3)')
+    parser.add_argument('--threads', type=int, default=params.ORT_THREADS)
+    parser.add_argument('--cuda-graphs', action='store_true', default=params.CUDA_GRAPHS, help='capture/replay GPU inference; requires CUDA first')
+    parser.add_argument('--prefetch', type=int, default=params.PREFETCH_FRAMES, help='bounded file decode queue; 0 disables (default 2)')
+    parser.add_argument('--annotated-only', action='store_true', default=params.EVALUATION_ANNOTATED_ONLY, help='GT-assisted scheduling: skip unannotated IDs; resume existing state on reappearance')
+    parser.add_argument('--providers', nargs='+', default=[params.CPU_PROVIDER])
+    parser.add_argument('--save-video', action='store_true', default=params.EVALUATION_SAVE_VIDEO)
+    parser.add_argument('--save-tracks', action='store_true', default=params.EVALUATION_SAVE_TRACKS)
+    parser.add_argument('--output', type=Path, default=ROOT / params.EVALUATION_OUTPUT_DIR / datetime.now().strftime(params.EVALUATION_TIMESTAMP_FORMAT))
     args = parser.parse_args()
     if args.prefetch < 0:
         parser.error('prefetch must be nonnegative')

@@ -6,12 +6,17 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
+if __package__:
+    from . import dev_parameters as dev
+else:
+    import dev_parameters as dev
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def main():
-    video = ROOT / "data/car1_10hz.mp4"
-    annotations = ROOT / "data/car1_10hz_annotations.csv"
+    video = ROOT / dev.CAR1_VIDEO
+    annotations = ROOT / dev.CAR1_ANNOTATIONS
     with TemporaryDirectory(prefix="nanotrack-car1-") as folder:
         dataset = Path(folder)
         # The evaluator expects Clip_N names and MOT columns with a target ID.
