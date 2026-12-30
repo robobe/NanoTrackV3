@@ -1,5 +1,58 @@
-# The video and initial bounding box are selected in the dialogs.
+# Select the video and its initial bounding box in the dialogs.
+
+# Inference
+
+# ONNX Runtime providers in priority order.
 providers:
   - CPUExecutionProvider
+
+# Optional backbone model override. Omit it to use the bundled model.
+# backbone: src/nanotrack/models/nanotrack_backbone_sim.onnx
+
+# Optional head model override. Omit it to use the bundled model.
+# head: src/nanotrack/models/nanotrack_head_sim.onnx
+
+# Intra-op thread count. Use 0 to let ONNX Runtime choose.
+threads: 1
+
+# Enable CUDA Graph replay. This requires CUDA as the first provider.
+cuda_graphs: false
+
+# Tracking
+
+# Compensate for camera motion by adjusting the search center.
 stabilize: true
-fast: false  # Set to true to play without source FPS pacing.
+
+# Refresh each target's appearance template after tracking updates.
+auto_template: false
+
+# Template refresh filter cutoff in Hz. Use 0 to bypass the filter.
+template_fc: 2.0
+
+# Playback and display
+
+# Skip source FPS pacing and process frames as quickly as possible.
+fast: false
+
+# Number of decoded frames to prefetch. Use 0 to disable prefetch.
+prefetch: 2
+
+# Maximum frames to process. Use 0 to play the entire video.
+max_frames: 0
+
+# Number of recent target center positions to draw. Use 0 to hide trails.
+trail_length: 60
+
+# Show the template and search crops and print the selected target's confidence.
+debug: false
+
+# Recording
+
+# Start recording automatically when tracking starts.
+record: false
+
+# Parent directory for recording sessions, relative to the working directory.
+record_dir: recordings
+
+# Override the recording rate in FPS. Null uses the video FPS, with a 30 FPS fallback.
+record_fps: null

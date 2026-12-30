@@ -9,7 +9,10 @@
         "run", "--locked", "--no-default-groups", "--group", "${input:videoTrackingDevice}",
         "--group", "dev", "nanotrack-select-video", "config/select-video-${input:videoTrackingDevice}-${input:videoPlaybackMode}.yaml"
       ],
-      "options": { "cwd": "${workspaceFolder}" },
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "env": { "OPENBLAS_NUM_THREADS": "1" }
+      },
       "icon": { "id": "play", "color": "terminal.ansiGreen" },
       "problemMatcher": []
     },
