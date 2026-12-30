@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 
-from .stabilizer import Stabilizer, project_box
+from .stabilizer import Stabilizer, project_center
 
 _ESTIMATE_MOTION = object()
 
@@ -392,24 +392,14 @@ class NanoTrackORT:
                 matrix = self._stabilizer.update(frame, (self.bbox,))
             elif frame_no is None or self.geometry_frame == frame_no - 1:
                 matrix = homography
-        inverse = None
+        boundary = np.array(frame.shape[1::-1])
+        search_center = self.center_pos
         if matrix is not None:
-            matrix = np.asarray(matrix, dtype=np.float64)
-            if matrix.shape == (3, 3) and np.isfinite(matrix).all() and abs(np.linalg.det(matrix)) > 1e-9:
-                inverse = np.linalg.inv(matrix)
-                origin = np.floor(self.center_pos - (search_side + 1) / 2 + .5)
-                if project_box((*origin, search_side, search_side), inverse) is None:
-                    inverse = None
-        if inverse is None:
-            crop, image = self._crop(frame, self.center_pos, self.SEARCH_SIZE,
-                                     search_side, self.channel_average)
-        else:
-            ratio = self.SEARCH_SIZE / search_side
-            x, y = (0.5 - origin) * ratio - 0.5
-            transform = np.array([[ratio, 0, x], [0, ratio, y], [0, 0, 1]]) @ matrix
-            image = cv2.warpPerspective(frame, transform, (self.SEARCH_SIZE, self.SEARCH_SIZE),
-                                        borderValue=tuple(map(int, self.channel_average)))
-            crop = np.ascontiguousarray(image.transpose(2, 0, 1)[None], dtype=np.float32)
+            projected = project_center(self.center_pos, matrix)
+            if projected is not None and np.all((projected >= 0) & (projected < boundary)):
+                search_center = projected
+        crop, image = self._crop(frame, search_center, self.SEARCH_SIZE, search_side,
+                                 self.channel_average)
         if self.debug:
             self.search_image = image
         search = self._features(crop)
@@ -441,20 +431,10 @@ class NanoTrackORT:
         best = int(np.argmax(ranked))
         selected = boxes[:, best] / scale
         lr = penalty[best] * scores[best] * self.LR
-        center = self.center_pos + selected[:2]
+        center = search_center + selected[:2]
         size = self.size * (1-lr) + selected[2:] * lr
-        if inverse is not None:
-            projected = project_box((*(center - size / 2), *size), inverse)
-            if projected is None:
-                self._stabilizer.previous = previous
-                self.last_tracking_ms = (perf_counter() - start) * 1000
-                self.confidence = 0.0
-                return False, self.bbox, 0.0
-            low, size = projected
-            center = low + size / 2
         self.geometry_frame = frame_no
         # Faithful upstream clipping: center and size, NOT four corners.
-        boundary = np.array(frame.shape[1::-1])
         self.center_pos = np.clip(center, 0, boundary)
         self.size = np.maximum(10, np.minimum(size, boundary))
         self.confidence = float(scores[best])

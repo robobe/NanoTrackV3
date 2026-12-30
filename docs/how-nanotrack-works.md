@@ -72,12 +72,13 @@ See the [tracker implementation](../src/nanotrack/tracker.py) and the [reference
 ## Camera-motion compensation
 
 Before inference, the stabilizer estimates a 3 × 3 homography from current-frame
-background points to their previous-frame positions. The tracker uses it to warp
-only the search crop into the previous frame’s coordinate system. Camera motion
-then consumes less of the search area. The inverse homography maps the predicted
-box corners back to the current frame, where their axis-aligned bounds become the
-reported box. Displayed frames and annotations stay in their original coordinates.
+background points to their previous-frame positions. The tracker uses the inverse
+to project the previous target center into the current frame. It takes a standard
+axis-aligned search crop at that point. The network's predicted offset is relative
+to the projected center, and the tracker updates width and height from the
+network's output in the usual way.
 
-The apps share one motion estimate across targets. If the estimate is unreliable,
-the tracker uses its standard crop for that frame. Use `--no-stabilize` in the CLI
+The apps share one motion estimate across targets. If the estimate is unreliable
+or the projected center falls outside the frame, the tracker searches around the
+previous center. Use `--no-stabilize` in the CLI
 or `NanoTrackORT(stabilize=False)` in Python to disable compensation.

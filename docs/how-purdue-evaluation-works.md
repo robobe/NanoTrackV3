@@ -2,7 +2,7 @@
 
 `nanotrack-evaluate` pairs each video with its refined ground-truth annotations by clip number. It decodes frames in order and looks up annotations by their one-based frame number. Each annotated object ID gets its own tracker state. All targets share the ONNX inference engine, and each clip starts with fresh target state.
 
-**Evaluation compensates for camera motion by default.** The stabilizer estimates a current-to-previous homography once per frame pair. NanoTrack warps only the search crop and uses the inverse homography to map predictions into the current frame. Display and scoring use original frame coordinates. Use `--no-stabilize` for an uncompensated baseline. Clip summaries report whether compensation was enabled and the mean estimation time per frame.
+**Evaluation compensates for camera motion by default.** The stabilizer estimates a current-to-previous homography once per frame pair. NanoTrack uses the inverse homography to move the search center into the current frame, then takes an axis-aligned crop there. Display and scoring use original frame coordinates. Use `--no-stabilize` for an uncompensated baseline. Clip summaries report whether compensation was enabled and the mean estimation time per frame.
 
 ## Evaluation pipeline
 

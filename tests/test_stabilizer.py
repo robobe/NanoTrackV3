@@ -6,7 +6,7 @@ import numpy as np
 
 from nanotrack import NanoTrackORT
 from nanotrack_tools.evaluate_purdue import SequenceTracker
-from nanotrack.stabilizer import Stabilizer, project_box
+from nanotrack.stabilizer import Stabilizer, project_center
 
 
 class StabilizerTests(unittest.TestCase):
@@ -19,23 +19,45 @@ class StabilizerTests(unittest.TestCase):
         self.assertIsNone(estimator.update(image))
         matrix = estimator.update(moved, [(90, 80, 40, 30)])
         self.assertIsNotNone(matrix)
-        expected = project_box((80, 70, 50, 40), np.linalg.inv(transform))
-        np.testing.assert_allclose(project_box((80, 70, 50, 40), matrix), expected, atol=1)
+        previous = np.array([80., 70., 1.])
+        current = transform @ previous
+        np.testing.assert_allclose(project_center(previous[:2], matrix), current[:2] / current[2], atol=1)
         estimator = Stabilizer()
         self.assertIsNone(estimator.update(np.zeros_like(image)))
         self.assertIsNone(estimator.update(np.zeros_like(image)))
 
-    def test_inverse_maps_prediction_back_to_current_frame(self):
+    def test_homography_moves_search_center_without_changing_box_size(self):
         tracker = NanoTrackORT()
         frame = np.zeros((240, 320, 3), np.uint8)
-        tracker.init(frame, (80, 70, 50, 40))
+        box = (80, 70, 50, 40)
+        tracker.init(frame, box)
+        previous = tracker.center_pos.copy()
         logits = np.zeros((1, 2, 15, 15), np.float32)
         distances = np.full((1, 4, 15, 15), 25, np.float32)
-        with patch.object(tracker, "_run_head", return_value=(logits, distances)):
+        distances[:, 2] += 10
+        cases = (
+            ("translation", [[1, 0, 12], [0, 1, -7], [0, 0, 1]], True),
+            ("rotation", [[np.cos(.1), -np.sin(.1), 0], [np.sin(.1), np.cos(.1), 0], [0, 0, 1]], True),
+            ("perspective", [[1, 0, 0], [0, 1, 0], [.001, -.0005, 1]], True),
+            ("outside", [[1, 0, 400], [0, 1, 0], [0, 0, 1]], False),
+        )
+        with patch.object(tracker, "_run_head", return_value=(logits, distances)), \
+                patch.object(tracker, "_crop", wraps=tracker._crop) as crop:
             reference = tracker.update(frame, homography=None)[1]
-            tracker.init(frame, (80, 70, 50, 40))
-            shifted = tracker.update(frame, homography=[[1, 0, -12], [0, 1, 7], [0, 0, 1]])[1]
-        np.testing.assert_allclose(np.subtract(shifted, reference), [12, -7, 0, 0], atol=1e-8)
+            for name, forward, accepted in cases:
+                with self.subTest(name=name):
+                    tracker.init(frame, box)
+                    result = tracker.update(frame, homography=np.linalg.inv(forward))[1]
+                    point = np.asarray(forward) @ [*previous, 1]
+                    center = point[:2] / point[2] if accepted else previous
+                    np.testing.assert_allclose(crop.call_args.args[1], center)
+                    np.testing.assert_allclose(np.subtract(result, reference),
+                                               [*(center - previous), 0, 0], atol=1e-8)
+            tracker.init(frame, box)
+            self.assertEqual(tracker.update(frame, homography=np.zeros((3, 3)))[1], reference)
+            tracker.stabilize = False
+            tracker.init(frame, box)
+            self.assertEqual(tracker.update(frame, homography=np.linalg.inv(cases[0][1]))[1], reference)
 
     def test_sequence_shares_one_estimate_for_multiple_targets(self):
         estimator = Mock()

@@ -45,16 +45,16 @@ class Stabilizer:
         return matrix if np.isfinite(matrix).all() and abs(np.linalg.det(matrix)) > 1e-9 else None
 
 
-def project_box(box, matrix):
-    """Project all corners and return their axis-aligned bounds, or None."""
-    x, y, w, h = box
-    corners = np.array([[x, y, 1], [x+w, y, 1], [x+w, y+h, 1], [x, y+h, 1]])
-    projected = corners @ matrix.T
-    depth = projected[:, 2]
-    if not (np.all(depth > 1e-9) or np.all(depth < -1e-9)):
+def project_center(center, matrix):
+    """Map a previous-frame center to the current frame, or return None."""
+    try:
+        matrix = np.asarray(matrix, dtype=np.float64)
+        if matrix.shape != (3, 3) or not np.isfinite(matrix).all():
+            return None
+        projected = np.linalg.solve(matrix, [*center, 1])
+    except (TypeError, ValueError, np.linalg.LinAlgError):
         return None
-    points = projected[:, :2] / depth[:, None]
-    if not np.isfinite(points).all() or cv2.contourArea(points.astype(np.float32), oriented=True) <= 0:
+    if not np.isfinite(projected).all() or abs(projected[2]) < 1e-9:
         return None
-    low, high = points.min(axis=0), points.max(axis=0)
-    return low, high - low
+    point = projected[:2] / projected[2]
+    return point if np.isfinite(point).all() else None
