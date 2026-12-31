@@ -190,9 +190,10 @@ def run_tracking(args):
                 target.auto_update_template = auto_template
                 target.template_fc_hz = template_fc
                 predictions[identity] = target.update(frame, dt=frame_dt, **motion)
-                success, box, _ = predictions[identity]
-                if success:
-                    trails[identity].append((round(box[0]+box[2]/2), round(box[1]+box[3]/2)))
+                result = predictions[identity]
+                if result.success:
+                    box = result.bbox
+                    trails[identity].append((round(box.x+box.width/2), round(box.y+box.height/2)))
                 else:
                     trails[identity].clear()
                 frame_tracking_ms += target.last_tracking_ms
@@ -203,15 +204,16 @@ def run_tracking(args):
             if not args.headless or recorder is not None:
                 display = frame.copy()  # Keep annotations out of r/t template crops.
                 status = f"{len(targets)} targets | selected {selected or '-'} | {fps:.1f} FPS | {frame_tracking_ms:.1f} ms"
-                for identity, (success, bbox, confidence) in predictions.items():
+                for identity, result in predictions.items():
+                    bbox = result.bbox
                     x, y, w, h = bbox
-                    color = params.LIVE_COLORS[(identity-1) % len(params.LIVE_COLORS)] if success else params.FAILURE_COLOR
+                    color = params.LIVE_COLORS[(identity-1) % len(params.LIVE_COLORS)] if result.success else params.FAILURE_COLOR
                     if show_trails and len(trails[identity]) > 1:
                         cv2.polylines(display, [np.asarray(trails[identity], dtype=np.int32)],
                                       False, color, 2, cv2.LINE_AA)
                     cv2.rectangle(display, (round(x), round(y)), (round(x+w), round(y+h)),
                                   color, 3 if identity == selected else 1)
-                    label = f"{'*' if identity == selected else ''}ID {identity} | Score {confidence:.3f}"
+                    label = f"{'*' if identity == selected else ''}ID {identity} | Score {result.confidence:.3f}"
                     font, scale, thickness, padding = cv2.FONT_HERSHEY_SIMPLEX, .55, 2, 5
                     (text_width, text_height), baseline = cv2.getTextSize(label, font, scale, thickness)
                     label_x = max(0, min(round(x), frame.shape[1] - text_width - 2 * padding))

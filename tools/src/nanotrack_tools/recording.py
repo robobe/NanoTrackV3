@@ -44,9 +44,10 @@ class Recorder:
                   "source_ms": source_ms, "tracking_ms": tracking_ms,
                   "auto_template": bool(auto_template),
                   "template_fc_hz": float(template_fc_hz), "template_dt_s": template_dt_s,
-                  "targets": [{"id": identity, "success": bool(success),
-                               "bbox": list(box), "confidence": float(confidence)}
-                              for identity, (success, box, confidence) in predictions.items()]}
+                  "targets": [{"id": identity, "success": bool(result.success),
+                               "bbox": list(result.bbox),
+                               "confidence": None if result.confidence is None else float(result.confidence)}
+                              for identity, result in predictions.items()]}
         line = json.dumps(record, allow_nan=False)
         self.writer.write(image)
         self.log.write(line + "\n")

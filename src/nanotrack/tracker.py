@@ -33,7 +33,7 @@ class TrackingResult(NamedTuple):
 
     success: bool
     bbox: BBox
-    confidence: float
+    confidence: float | None
 
 
 class NanoTrackORT:

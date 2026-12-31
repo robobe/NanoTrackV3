@@ -11,7 +11,7 @@ from time import perf_counter
 import cv2
 import numpy as np
 
-from nanotrack import parameters as params
+from nanotrack import TrackingResult, parameters as params
 
 from nanotrack.stabilizer import Stabilizer
 from nanotrack.tracker import NanoTrackORT
@@ -140,7 +140,7 @@ class SequenceTracker:
                 self.targets[identity] = target
                 self.births[identity] = frame_no
                 self.last_seed[identity] = frame_no
-                results[identity] = (True, target.bbox, None)
+                results[identity] = TrackingResult(True, target.bbox, None)
         for identity, target in self.targets.items():
             if identity not in results:
                 if self.annotated_only and identity not in ground_truth:
@@ -156,7 +156,11 @@ class SequenceTracker:
                      truth[0] >= frame.shape[1] or truth[1] >= frame.shape[0])):
                     self.bad_frames[identity] = 0
                     continue
-                success, predicted, confidence = results[identity]
+                result = results[identity]
+                if hasattr(result, "success"):
+                    success, predicted, confidence = result.success, result.bbox, result.confidence
+                else:  # Keep compatibility with simple tuple-returning test doubles.
+                    success, predicted, confidence = result
                 iou, error = box_metrics(predicted, truth)
                 bad = not success or iou < self.reset_iou or (
                     self.reset_error_px is not None and error > self.reset_error_px)
@@ -228,7 +232,8 @@ def run_clip(clip, video, annotation, engine, args, output):
             tracking_ms = (perf_counter()-infer_start)*1000
             tracking_seconds += tracking_ms/1000
             frame_rows = []
-            for identity, (success, box, confidence) in predictions.items():
+            for identity, result in predictions.items():
+                success, box, confidence = result.success, result.bbox, result.confidence
                 seeded = sequence.births[identity] == count
                 measurement = None
                 if identity in truth and not seeded:
@@ -245,7 +250,8 @@ def run_clip(clip, video, annotation, engine, args, output):
                                           tracking_ms=tracking_ms, targets=frame_rows)) + "\n")
             if not args.headless or args.save_video:
                 display = frame.copy()
-                for identity, (success, box, confidence) in predictions.items():
+                for identity, result in predictions.items():
+                    success, box, confidence = result.success, result.bbox, result.confidence
                     color = params.FAILURE_COLOR if identity in sequence.frame_resets else params.EVALUATION_COLORS[(identity-1) % len(params.EVALUATION_COLORS)]
                     points = np.array(trails[identity], np.int32)
                     if len(points) > 1:
