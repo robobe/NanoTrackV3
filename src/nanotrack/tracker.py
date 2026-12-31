@@ -6,7 +6,7 @@ from time import perf_counter
 from copy import copy
 from collections.abc import Sequence
 from os import PathLike
-from typing import cast
+from typing import NamedTuple
 
 import cv2
 import numpy as np
@@ -17,7 +17,23 @@ from .parameters import MODELS  # Kept available through nanotrack.tracker.
 from .stabilizer import Stabilizer, project_center
 
 _ESTIMATE_MOTION = object()
-BBox = tuple[float, float, float, float]
+
+
+class BBox(NamedTuple):
+    """An axis-aligned bounding box in ``x, y, width, height`` form."""
+
+    x: float
+    y: float
+    width: float
+    height: float
+
+
+class TrackingResult(NamedTuple):
+    """The result of one tracker update."""
+
+    success: bool
+    bbox: BBox
+    confidence: float
 
 
 class NanoTrackORT:
@@ -195,12 +211,12 @@ class NanoTrackORT:
     def bbox(self) -> BBox:
         if self.template_features is None:
             raise RuntimeError("Call init() first")
-        return cast(BBox, tuple(float(v) for v in np.concatenate((self.center_pos - self.size / 2, self.size))))
+        return BBox(*(float(v) for v in np.concatenate((self.center_pos - self.size / 2, self.size))))
 
     def update(self, frame: np.ndarray, *, dt: float | None = None,
                homography: np.ndarray | None | object = _ESTIMATE_MOTION,
-               frame_no: int | None = None) -> tuple[bool, BBox, float]:
-        """Return (success, xywh, raw foreground probability at chosen candidate).
+               frame_no: int | None = None) -> TrackingResult:
+        """Return success, bbox, and raw foreground probability at the chosen candidate.
 
         Upstream has no lost-target test. Default success means a finite prediction;
         an optional confidence threshold flags low scores without changing tracking.
@@ -239,7 +255,7 @@ class NanoTrackORT:
             self.last_tracking_ms = (perf_counter() - start) * 1000
             self.confidence = 0.0
             self._stabilizer.previous = previous
-            return False, self.bbox, 0.0
+            return TrackingResult(False, self.bbox, 0.0)
         logits = cls[0].reshape(2, -1)
         exps = np.exp(logits - logits.max(axis=0))
         scores = exps[1] / exps.sum(axis=0)
@@ -274,4 +290,4 @@ class NanoTrackORT:
             # Deliberately no confidence gating, blending or update interval.
             self.refresh_template(frame, dt=dt)
         self.last_tracking_ms = (perf_counter() - start) * 1000
-        return self.confidence >= self.confidence_threshold, self.bbox, self.confidence
+        return TrackingResult(self.confidence >= self.confidence_threshold, self.bbox, self.confidence)

@@ -21,3 +21,4 @@
 - Use `None` explicitly for optional parameters and returns.
 - Private helpers may omit annotations when their types are obvious.
 - Prefer built-in generics such as `list[str]` and `dict[str, int]`.
+- Use `NamedTuple` for public fixed-shape tuple results, with descriptive field names.
