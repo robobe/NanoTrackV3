@@ -4,6 +4,9 @@ Algorithm/config source is pinned in models/provenance.json. No TrackerNano API.
 """
 from time import perf_counter
 from copy import copy
+from collections.abc import Sequence
+from os import PathLike
+from typing import cast
 
 import cv2
 import numpy as np
@@ -14,6 +17,7 @@ from .parameters import MODELS  # Kept available through nanotrack.tracker.
 from .stabilizer import Stabilizer, project_center
 
 _ESTIMATE_MOTION = object()
+BBox = tuple[float, float, float, float]
 
 
 class NanoTrackORT:
@@ -26,12 +30,16 @@ class NanoTrackORT:
     WINDOW_INFLUENCE = params.WINDOW_INFLUENCE
     LR = params.LR
 
-    def __init__(self, backbone_path=params.BACKBONE_PATH,
-                 head_path=params.HEAD_PATH, *, providers=None,
-                 threads=params.ORT_THREADS, confidence_threshold=params.CONFIDENCE_THRESHOLD,
-                 debug=params.DEBUG,
-                 auto_update_template=params.AUTO_UPDATE_TEMPLATE, template_fc_hz=params.TEMPLATE_FC_HZ,
-                 cuda_graphs=params.CUDA_GRAPHS, stabilize=params.STABILIZE):
+    def __init__(self, backbone_path: str | PathLike[str] = params.BACKBONE_PATH,
+                 head_path: str | PathLike[str] = params.HEAD_PATH, *,
+                 providers: Sequence[str | tuple[str, dict[str, str]]] | None = None,
+                 threads: int = params.ORT_THREADS,
+                 confidence_threshold: float = params.CONFIDENCE_THRESHOLD,
+                 debug: bool = params.DEBUG,
+                 auto_update_template: bool = params.AUTO_UPDATE_TEMPLATE,
+                 template_fc_hz: float = params.TEMPLATE_FC_HZ,
+                 cuda_graphs: bool = params.CUDA_GRAPHS,
+                 stabilize: bool = params.STABILIZE) -> None:
         if threads < 0 or not 0 <= confidence_threshold <= 1:
             raise ValueError("threads must be >= 0; confidence_threshold must be in [0, 1]")
         self.cuda_graphs = bool(cuda_graphs)
@@ -62,7 +70,7 @@ class NanoTrackORT:
         self.points = np.stack((x.ravel(), y.ravel()), axis=1).astype(np.float32)
         self.window = np.outer(np.hanning(self.SCORE_SIZE), np.hanning(self.SCORE_SIZE)).ravel()
 
-    def new_target(self):
+    def new_target(self) -> "NanoTrackORT":
         """Create uninitialized target state sharing these validated ORT sessions.
 
         Templates, geometry and debug crops remain independent. Use init() on the
@@ -82,11 +90,11 @@ class NanoTrackORT:
         return target
 
     @property
-    def template_fc_hz(self):
+    def template_fc_hz(self) -> float:
         return self._template_fc_hz
 
     @template_fc_hz.setter
-    def template_fc_hz(self, value):
+    def template_fc_hz(self, value: float) -> None:
         value = float(value)
         if not np.isfinite(value) or value < 0:
             raise ValueError("template_fc_hz must be finite and >= 0 (0 bypasses filtering)")
@@ -123,7 +131,7 @@ class NanoTrackORT:
         tensor = np.ascontiguousarray(patch.transpose(2, 0, 1)[None], dtype=np.float32)
         return tensor, patch
 
-    def init(self, frame, bbox):
+    def init(self, frame: np.ndarray, bbox: Sequence[float] | np.ndarray) -> None:
         """Select a positive-area xywh ROI overlapping the image; compute template once."""
         self._validate_frame(frame)
         box = np.asarray(bbox, dtype=np.float64)
@@ -151,11 +159,11 @@ class NanoTrackORT:
         self.search_image = None
         self.confidence = 0.0
 
-    def reseed(self, frame, bbox):
+    def reseed(self, frame: np.ndarray, bbox: Sequence[float] | np.ndarray) -> None:
         """Reset target geometry and template; keep both inference sessions alive."""
         self.init(frame, bbox)
 
-    def refresh_template(self, frame, *, dt=None):
+    def refresh_template(self, frame: np.ndarray, *, dt: float | None = None) -> None:
         """Refresh pixels at current geometry, optionally low-pass filtering in time.
 
         dt is seconds between samples; omitted means monotonic wall time.
@@ -184,12 +192,14 @@ class NanoTrackORT:
         self.template_image = image if self.debug else None
 
     @property
-    def bbox(self):
+    def bbox(self) -> BBox:
         if self.template_features is None:
             raise RuntimeError("Call init() first")
-        return tuple(float(v) for v in np.concatenate((self.center_pos - self.size / 2, self.size)))
+        return cast(BBox, tuple(float(v) for v in np.concatenate((self.center_pos - self.size / 2, self.size))))
 
-    def update(self, frame, *, dt=None, homography=_ESTIMATE_MOTION, frame_no=None):
+    def update(self, frame: np.ndarray, *, dt: float | None = None,
+               homography: np.ndarray | None | object = _ESTIMATE_MOTION,
+               frame_no: int | None = None) -> tuple[bool, BBox, float]:
         """Return (success, xywh, raw foreground probability at chosen candidate).
 
         Upstream has no lost-target test. Default success means a finite prediction;

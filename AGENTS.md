@@ -14,3 +14,10 @@
 ## Mermaid diagrams
 
 - In sequence-diagram message text, use a comma or `#59;` in place of a bare semicolon, which Mermaid treats as a statement separator.
+
+## Python typing
+
+- Add type hints to every public function and method, including parameters and return values.
+- Use `None` explicitly for optional parameters and returns.
+- Private helpers may omit annotations when their types are obvious.
+- Prefer built-in generics such as `list[str]` and `dict[str, int]`.
