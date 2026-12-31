@@ -11,6 +11,17 @@ from nanotrack.stabilizer import Stabilizer, project_center
 
 
 class StabilizerTests(unittest.TestCase):
+    def test_search_center_helper_falls_back_for_invalid_projection(self):
+        center = np.array([80., 70.])
+        boundary = np.array([320, 240])
+        translated = NanoTrackORT._calculate_search_center(
+            center, np.array([[1, 0, -12], [0, 1, 7], [0, 0, 1.]]), boundary)
+        np.testing.assert_allclose(translated, [92, 63])
+        np.testing.assert_array_equal(
+            NanoTrackORT._calculate_search_center(center, np.zeros((3, 3)), boundary), center)
+        np.testing.assert_array_equal(
+            NanoTrackORT._calculate_search_center(center, np.array([[1, 0, 400], [0, 1, 0], [0, 0, 1.]]), boundary), center)
+
     def test_corner_refresh_after_interval_and_failed_flow(self):
         frame = np.random.default_rng(3).integers(0, 256, (240, 320, 3), dtype=np.uint8)
         estimator = Stabilizer()

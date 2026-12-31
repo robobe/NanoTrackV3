@@ -213,6 +213,30 @@ class NanoTrackORT:
             raise RuntimeError("Call init() first")
         return BBox(*(float(v) for v in np.concatenate((self.center_pos - self.size / 2, self.size))))
 
+    def _get_homography(self, frame: np.ndarray, homography: np.ndarray | None | object,
+                        frame_no: int | None) -> tuple[np.ndarray | None, object]:
+        """Get the frame homography, retaining state needed for failure rollback."""
+        previous = self._stabilizer.previous
+        if not self.stabilize:
+            return None, previous
+        if homography is _ESTIMATE_MOTION:
+            # Estimate motion here only when the caller did not provide a shared matrix.
+            return self._stabilizer.update(frame, (self.bbox,)), previous
+        if frame_no is None or self.geometry_frame == frame_no - 1:
+            return homography, previous
+        return None, previous
+
+    @staticmethod
+    def _calculate_search_center(center: np.ndarray, homography: np.ndarray | None,
+                                 boundary: np.ndarray) -> np.ndarray:
+        """Project one target center into the current frame, or retain it on failure."""
+        if homography is not None:
+            # Only the center is transformed; the frame and target box are not warped.
+            projected = project_center(center, homography)
+            if projected is not None and np.all((projected >= 0) & (projected < boundary)):
+                return projected
+        return center
+
     def update(self, frame: np.ndarray, *, dt: float | None = None,
                homography: np.ndarray | None | object = _ESTIMATE_MOTION,
                frame_no: int | None = None) -> TrackingResult:
@@ -232,19 +256,9 @@ class NanoTrackORT:
         side = np.sqrt(np.prod(self.size + self.CONTEXT * self.size.sum()))
         scale = self.TEMPLATE_SIZE / side
         search_side = round(side * self.SEARCH_SIZE / self.TEMPLATE_SIZE)
-        previous = self._stabilizer.previous
-        matrix = None
-        if self.stabilize:
-            if homography is _ESTIMATE_MOTION:
-                matrix = self._stabilizer.update(frame, (self.bbox,))
-            elif frame_no is None or self.geometry_frame == frame_no - 1:
-                matrix = homography
         boundary = np.array(frame.shape[1::-1])
-        search_center = self.center_pos
-        if matrix is not None:
-            projected = project_center(self.center_pos, matrix)
-            if projected is not None and np.all((projected >= 0) & (projected < boundary)):
-                search_center = projected
+        matrix, previous = self._get_homography(frame, homography, frame_no)
+        search_center = self._calculate_search_center(self.center_pos, matrix, boundary)
         crop, image = self._crop(frame, search_center, self.SEARCH_SIZE, search_side,
                                  self.channel_average)
         if self.debug:

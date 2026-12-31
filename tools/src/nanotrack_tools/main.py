@@ -176,16 +176,19 @@ def run_tracking(args):
         fps = 0.0
         playback_deadline = perf_counter()
         while True:
+            # 1. Decode/timing: preserve source timing independently of inference speed.
             start = perf_counter()
             predictions = {}
             frame_dt = video_dt if video_dt is not None else (0.0 if previous_capture_elapsed is None else captured_elapsed - previous_capture_elapsed)
             previous_capture_elapsed = captured_elapsed
             frame_tracking_ms = 0.0
+            # 2. Estimate shared background motion once for all targets.
             motion = {}
             if stabilizer is not None:
                 homography = stabilizer.update(frame, (target.bbox for target in targets.values()
                                                        if target.geometry_frame == count))
                 motion = dict(homography=homography, frame_no=count + 1)
+            # 3. Run each target's inference using that shared homography.
             for identity, target in targets.items():
                 target.auto_update_template = auto_template
                 target.template_fc_hz = template_fc
@@ -201,6 +204,7 @@ def run_tracking(args):
                 total_tracking += frame_tracking_ms
                 tracked += 1
             count += 1
+            # 4. Render and record the results produced by inference.
             if not args.headless or recorder is not None:
                 display = frame.copy()  # Keep annotations out of r/t template crops.
                 status = f"{len(targets)} targets | selected {selected or '-'} | {fps:.1f} FPS | {frame_tracking_ms:.1f} ms"
