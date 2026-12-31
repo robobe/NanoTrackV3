@@ -240,36 +240,88 @@ class NanoTrackORT:
     def update(self, frame: np.ndarray, *, dt: float | None = None,
                homography: np.ndarray | None | object = _ESTIMATE_MOTION,
                frame_no: int | None = None) -> TrackingResult:
-        """Return success, bbox, and raw foreground probability at the chosen candidate.
+        """Track the initialized target in one frame.
 
-        Upstream has no lost-target test. Default success means a finite prediction;
-        an optional confidence threshold flags low scores without changing tracking.
+        The update follows this sequence:
+
+        1. Validate the BGR frame and calculate the elapsed sample time.
+        2. Derive the search-crop size from the current target geometry.
+        3. Obtain a current-to-previous homography from the stabilizer, or use the
+           externally supplied matrix. The matrix is solved to project only the
+           previous target center into the current frame. The image is never warped.
+        4. Crop the search region around that center and run the backbone and head
+           inference models.
+        5. Convert the head's classification logits and LTRB distances into candidate
+           boxes, rank them with the scale, aspect-ratio, and Hann-window penalties,
+           and select the best candidate.
+        6. Smooth and clip the selected center and size, optionally refresh the
+           template, and return a :class:`TrackingResult`.
+
+        ``success`` reports whether the selected foreground score meets
+        ``confidence_threshold``. It is not a lost-target detector: a finite model
+        prediction can still be returned with ``success=False``. Invalid model
+        output returns the previous bounding box with zero confidence and restores
+        the stabilizer state so a failed frame does not corrupt the next estimate.
+
+        Args:
+            frame: Current uint8 BGR image. Both dimensions must be at least 10 pixels.
+            dt: Time since the previous sample in seconds. If omitted, monotonic wall
+                time is used. It affects template low-pass filtering only.
+            homography: A shared current-to-previous homography, ``None`` to disable
+                motion compensation for this update, or the default sentinel to let
+                this target estimate motion itself. A supplied matrix is used only
+                when ``frame_no`` follows the target's previous geometry frame.
+            frame_no: Optional sequential frame number used to validate externally
+                supplied homographies and record the target geometry frame.
+
+        Returns:
+            A ``TrackingResult`` containing ``success``, the predicted ``bbox`` in
+            original-image ``x, y, width, height`` pixels, and the raw foreground
+            ``confidence`` in the range ``[0, 1]``.
+
+        Raises:
+            RuntimeError: If :meth:`init` has not been called.
+            ValueError: If the frame, elapsed time, or confidence configuration is
+                invalid.
         """
+        # Validate the input and ensure a template has already been initialized.
         self._validate_frame(frame)
         if self.template_features is None:
             raise RuntimeError("Call init() before update()")
+
+        # Measure this update and derive the elapsed time used by template filtering.
         start = perf_counter()
         dt = start - self._last_update_time if dt is None else float(dt)
         if not np.isfinite(dt) or dt < 0:
             raise ValueError("dt must be finite and >= 0 seconds")
         self._last_update_time = start
+
+        # Compute the search crop size from the current target geometry.
         side = np.sqrt(np.prod(self.size + self.CONTEXT * self.size.sum()))
         scale = self.TEMPLATE_SIZE / side
         search_side = round(side * self.SEARCH_SIZE / self.TEMPLATE_SIZE)
+
+        # Estimate or accept the shared homography, then move only the target center.
         boundary = np.array(frame.shape[1::-1])
         matrix, previous = self._get_homography(frame, homography, frame_no)
         search_center = self._calculate_search_center(self.center_pos, matrix, boundary)
+
+        # Crop the search region, encode it with the backbone, and run the matching head.
         crop, image = self._crop(frame, search_center, self.SEARCH_SIZE, search_side,
                                  self.channel_average)
         if self.debug:
             self.search_image = image
         search = self._features(crop)
         cls, loc = self._run_head(self.template_features, search)
+
+        # Reject invalid model output while restoring motion state for the next frame.
         if not np.isfinite(cls).all() or not np.isfinite(loc).all() or np.any(loc <= 0):
             self.last_tracking_ms = (perf_counter() - start) * 1000
             self.confidence = 0.0
             self._stabilizer.previous = previous
             return TrackingResult(False, self.bbox, 0.0)
+
+        # Convert logits and LTRB distances into candidate boxes in search coordinates.
         logits = cls[0].reshape(2, -1)
         exps = np.exp(logits - logits.max(axis=0))
         scores = exps[1] / exps.sum(axis=0)
@@ -278,6 +330,7 @@ class NanoTrackORT:
         x2, y2 = self.points[:, 0] + right, self.points[:, 1] + bottom
         boxes = np.stack(((x1+x2)/2, (y1+y2)/2, x2-x1, y2-y1))
 
+        # Penalize implausible scale/aspect changes and rank candidates with the Hann window.
         def change(r):
             return np.maximum(r, 1. / r)
 
@@ -290,6 +343,8 @@ class NanoTrackORT:
         penalty = np.exp(-(ratio_penalty * scale_penalty - 1) * self.PENALTY_K)
         ranked = penalty * scores * (1-self.WINDOW_INFLUENCE) + self.window * self.WINDOW_INFLUENCE
         best = int(np.argmax(ranked))
+
+        # Smooth the selected candidate into the target geometry in frame coordinates.
         selected = boxes[:, best] / scale
         lr = penalty[best] * scores[best] * self.LR
         center = search_center + selected[:2]
@@ -299,9 +354,13 @@ class NanoTrackORT:
         self.center_pos = np.clip(center, 0, boundary)
         self.size = np.maximum(params.MIN_TARGET_SIDE, np.minimum(size, boundary))
         self.confidence = float(scores[best])
+
+        # Optionally refresh the template using this prediction for the next frame.
         if self.auto_update_template:
             # Use this frame's predicted location for the NEXT frame's search.
             # Deliberately no confidence gating, blending or update interval.
             self.refresh_template(frame, dt=dt)
+
+        # Record timing and return the named public result.
         self.last_tracking_ms = (perf_counter() - start) * 1000
         return TrackingResult(self.confidence >= self.confidence_threshold, self.bbox, self.confidence)
